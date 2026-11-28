@@ -5,22 +5,25 @@
  const COMMENT = '[componentkey^="replaceableComment_urn:li:comment:"]';
  const TEXT = '[data-testid="expandable-text-box"]';
  const dimAttr = 'data-superchrome-ai-dim';
- const MIN_LENGTH = 25, FLUSH_MS = 700, PER_REQUEST = 20;
+ const MIN_LENGTH = 10, FLUSH_MS = 120, PER_REQUEST = 4;
  let enabled = false, style, toast, scheduled = false, flushing = false, blockedUntil = 0, io;
  const states = new WeakMap(), live = new Set(), queued = new Set(), authorCounts = new Map();
 
  const CSS = `
- :host{display:block;margin:4px 0 2px;font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sc-text,#182238);--ink:#fff;--badge-bg:#fff1e6;--badge-text:#8a3b00}
- :host([data-superchrome-theme=dark]){--ink:#142346;--badge-bg:#4a2a12;--badge-text:#ffd2a8}
+ :host{display:block;margin:2px 0 4px;font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sc-text,#182238);--ink:#fff;--badge-bg:#fff1e6;--badge-text:#8a3b00;--maybe-bg:#eaeef5;--maybe-text:#33415c}
+ :host([data-superchrome-theme=dark]){--ink:#142346;--badge-bg:#4a2a12;--badge-text:#ffd2a8;--maybe-bg:#34405a;--maybe-text:#e1e8f6}
  :host(.chip){display:inline-flex;margin:0 0 0 6px;vertical-align:middle}
- .row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px}
- .badge,.chip-badge{display:inline-flex;align-items:center;font-weight:650;padding:1px 8px;border-radius:999px;background:var(--badge-bg);color:var(--badge-text);white-space:nowrap}
- .why,.note{color:var(--sc-muted,#526078)}
- .spacer{flex:1}
- button{font:inherit;font-size:11px;font-weight:650;padding:2px 9px;border-radius:999px;cursor:pointer;color:var(--sc-text,#182238);background:var(--sc-button,#edf1f8);border:1px solid var(--sc-border,#bdc8da);margin:0}
- button:hover{border-color:var(--sc-accent,#294cc7)}
- button[aria-pressed=true]{background:var(--sc-accent,#294cc7);border-color:var(--sc-accent,#294cc7);color:var(--ink)}
- button:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:2px}`;
+ .row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:22px}
+ .badge,.chip-badge{display:inline-flex;align-items:center;font-weight:650;padding:1px 9px;border-radius:999px;background:var(--badge-bg);color:var(--badge-text);white-space:nowrap}
+ .badge[hidden],.chip-badge[hidden]{display:none}
+ .badge.maybe{background:var(--maybe-bg);color:var(--maybe-text)}
+ .why{color:var(--sc-muted,#526078)}
+ .seg{display:inline-flex;margin-left:auto;border:1px solid var(--sc-border,#bdc8da);border-radius:999px;overflow:hidden}
+ button{font:inherit;font-size:11px;font-weight:600;line-height:1.5;padding:0 10px;cursor:pointer;color:var(--sc-muted,#526078);background:transparent;border:0;margin:0}
+ button+button{border-left:1px solid var(--sc-border,#bdc8da)}
+ button:hover{color:var(--sc-text,#182238);background:var(--sc-button,#edf1f8)}
+ button[aria-pressed=true]{background:var(--sc-accent,#294cc7);color:var(--ink)}
+ button:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:-2px}`;
  const PAGE_CSS = `[${dimAttr}]{opacity:.55;transition:opacity .15s}[${dimAttr}]:hover,[${dimAttr}]:focus-within{opacity:1}`;
 
  const words = text => text.split(/\s+/).filter(Boolean).length;
@@ -52,7 +55,7 @@
   const host = document.createElement('div');
   host.dataset.superchrome = 'linkedin-ai';
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.innerHTML = `<style>${CSS}</style><div class="row" role="group" aria-label="SuperChrome reply scan"><span class="badge" hidden></span><span class="why"></span><span class="spacer"></span><button type="button" data-label="ai" aria-pressed="false" title="Teach SuperChrome this reply was written by AI">AI</button><button type="button" data-label="human" aria-pressed="false" title="Teach SuperChrome this reply was written by a person">Not AI</button></div>`;
+  shadow.innerHTML = `<style>${CSS}</style><div class="row"><span class="badge" hidden></span><span class="why"></span><span class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false" title="Mark as written by AI. SuperChrome learns from this.">AI</button><button type="button" data-label="human" aria-pressed="false" title="Mark as written by a person. SuperChrome learns from this.">Not AI</button></span></div>`;
   for (const button of shadow.querySelectorAll('button')) button.addEventListener('click', () => choose(el, button.dataset.label));
   const chip = document.createElement('span');
   chip.dataset.superchrome = 'linkedin-ai-chip';
@@ -66,6 +69,9 @@
   const { host, chip, data } = state;
   if (!host.isConnected || host.previousElementSibling !== data.anchor) data.anchor.after(host);
   if (data.nameLink && (!chip.isConnected || chip.previousElementSibling !== data.nameLink)) data.nameLink.after(chip);
+  // Line the status up with the reply text, whatever indentation LinkedIn gives that wrapper.
+  const dx = data.box.getBoundingClientRect().left - host.getBoundingClientRect().left;
+  if (Math.abs(dx) > 1 && Math.abs(dx) < 80) host.style.marginLeft = `${(parseFloat(host.style.marginLeft) || 0) + dx}px`;
   globalThis.SuperChromeTheme?.apply(host);
   globalThis.SuperChromeTheme?.apply(chip);
  }
@@ -73,13 +79,17 @@
  function render(state) {
   const { shadow, chipShadow, data, verdict } = state;
   const badge = shadow.querySelector('.badge'), why = shadow.querySelector('.why');
-  const flagged = !!verdict?.ai;
-  badge.hidden = !flagged;
+  const flagged = !!verdict?.ai, unsure = !flagged && !!verdict?.maybe && !verdict?.user;
+  badge.hidden = !flagged && !unsure;
+  badge.classList.toggle('maybe', unsure);
   if (flagged) setText(badge, verdict.user ? 'Marked as AI' : 'Likely AI');
+  if (unsure) setText(badge, 'Not sure');
   let note = '';
   if (verdict?.user && !flagged) note = 'Marked as not AI';
-  else if (flagged && !verdict.user) note = verdict.reason || '';
-  else if (!verdict && state.pending) note = 'Scanning…';
+  else if ((flagged && !verdict.user) || unsure) note = verdict.reason || '';
+  else if (verdict && !flagged) note = 'Looks human';
+  else if (state.pending) note = 'Scanning…';
+  else if (data.text.length < MIN_LENGTH || words(data.text) < 2) note = 'Too short to judge';
   setText(why, note);
   const label = verdict?.user ? (flagged ? 'ai' : 'human') : '';
   for (const button of shadow.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.label === label));
@@ -144,24 +154,23 @@
   for (const el of live) if (!el.isConnected) forget(el);
   for (const el of document.querySelectorAll(COMMENT)) {
    const state = adopt(el);
-   if (state && !state.verdict && !state.pending && state.data.text.length >= MIN_LENGTH && words(state.data.text) >= 3 && visible.has(el)) queued.add(el);
+   if (state && !state.verdict && !state.pending && !state.failed && state.data.text.length >= MIN_LENGTH && words(state.data.text) >= 2) { state.pending = true; render(state); queued.add(el); }
   }
   if (queued.size) setTimeout(flush, FLUSH_MS);
  }
  const visible = new WeakSet();
- const schedule = () => { if (!scheduled) { scheduled = true; setTimeout(scan, 250); } };
+ const schedule = () => { if (!scheduled) { scheduled = true; setTimeout(scan, 80); } };
 
  async function flush() {
   if (flushing || !enabled || Date.now() < blockedUntil) return;
-  const batch = [...queued].filter(el => el.isConnected && states.get(el) && !states.get(el).verdict).slice(0, PER_REQUEST);
-  queued.clear();
+  const batch = [...queued].filter(el => el.isConnected && states.get(el) && !states.get(el).verdict).sort((a, b) => visible.has(b) - visible.has(a)).slice(0, PER_REQUEST);
+  for (const el of batch) queued.delete(el);
   if (!batch.length) return;
   flushing = true;
   try {
    const groups = new Map();
    for (const el of batch) { const key = post(el); (groups.get(key) || groups.set(key, []).get(key)).push(el); }
    for (const [context, els] of groups) {
-    for (const el of els) { const s = states.get(el); s.pending = true; render(s); }
     const reply = await send({ type: 'ai:classify', post: context, items: els.map(el => { const { id, slug, name, text } = states.get(el).data; return { id, slug, name, text }; }) });
     for (const [slug, counts] of Object.entries(reply?.authors || {})) authorCounts.set(slug, counts);
     for (const el of els) {
@@ -169,14 +178,15 @@
      if (!s) continue;
      s.pending = false;
      const v = reply?.verdicts?.[s.id];
-     if (v) s.verdict = v;
+     if (v) s.verdict = v; else if (reply?.error) s.failed = true;
     }
     if (reply?.error) {
+     console.warn('[SuperChrome] Reply scanner:', reply.error, reply.message);
      say(reply.error === 'config' ? 'Choose an AI engine in the SuperChrome popup to scan replies.' : reply.message || 'Something went wrong.');
      blockedUntil = Date.now() + (reply.error === 'config' || reply.error === 'auth' ? 5 * 60000 : 60000);
     } else say('');
     for (const el of live) { const s = states.get(el); if (s) render(s); }
-    if (reply?.error) break;
+    if (reply?.error) { for (const el of live) { const s = states.get(el); if (s?.pending) { s.pending = false; s.failed = true; render(s); } } queued.clear(); break; }
    }
   } finally { flushing = false; }
   if (queued.size && Date.now() >= blockedUntil) setTimeout(flush, FLUSH_MS);
@@ -219,6 +229,6 @@
  chrome.storage.local.get({ aiEngine: '', aiScan: true }).then(apply).catch(() => {});
  chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !(changes.aiEngine || changes.aiScan)) return;
-  chrome.storage.local.get({ aiEngine: '', aiScan: true }).then(settings => { if (changes.aiEngine && enabled) { blockedUntil = 0; } apply(settings); }).catch(() => {});
+  chrome.storage.local.get({ aiEngine: '', aiScan: true }).then(settings => { if (changes.aiEngine && enabled) { blockedUntil = 0; for (const el of live) { const s = states.get(el); if (s) s.failed = false; } schedule(); } apply(settings); }).catch(() => {});
  });
 })();

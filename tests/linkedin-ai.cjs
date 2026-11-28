@@ -71,7 +71,7 @@ r=await b.send({type:'ai:classify',post:'',items:[{id:'111',slug:'ana',name:'Ana
 r=await b.send({type:'ai:label',label:'clear',id:'222',slug:'bo',name:'Bo'});assert.equal(r.verdict,null);assert.deepEqual(JSON.parse(JSON.stringify(r.authors.bo)),{ai:0,ok:1});
 // below-threshold "ai" answers are not flagged
 R.reply=JSON.stringify({results:[{id:'c1',ai:true,confidence:40,reason:'maybe'}]});
-r=await b.send({type:'ai:classify',post:'',items:[{id:'555',slug:'di',name:'Di',text:'Some borderline comment which is long enough.'}]});assert.equal(r.verdicts['555'].ai,false);
+r=await b.send({type:'ai:classify',post:'',items:[{id:'555',slug:'di',name:'Di',text:'Some borderline comment which is long enough.'}]});assert.equal(r.verdicts['555'].ai,false);assert.equal(r.verdicts['555'].maybe,true,'low-confidence AI guesses show as Not sure');
 // provider failure is reported, not thrown
 {const bad=await backend({aiEngine:'openai',aiKeys:{openai:'k'},aiModels:{openai:'gpt-5-mini'}});bad.bctx.fetch=async()=>({ok:false,status:401,json:async()=>({error:{message:'bad key'}})});
  const rr=await bad.send({type:'ai:classify',post:'',items:[{id:'1',slug:'a',name:'A',text:'A comment that is long enough to be scanned.'}]});assert.equal(rr.error,'auth');}
@@ -105,7 +105,7 @@ assert.notEqual(w.getComputedStyle(first.querySelector('[data-superchrome-ai-dim
 assert.equal(chips()[0].previousElementSibling.textContent.trim(),'Ana Lopez','author indicator sits next to the name');
 assert.equal(chips()[0].shadowRoot.querySelector('.chip-badge').textContent,'AI ×1');assert.equal(chips()[1].shadowRoot.querySelector('.chip-badge').hidden,true);
 assert.equal(hosts()[0].previousElementSibling,first.querySelector('[data-superchrome-ai-dim]'),'controls sit right under the text');
-assert.equal(hosts()[2].shadowRoot.querySelector('.why').textContent,'' ,'short replies are not sent to the model');
+assert.equal(hosts()[2].shadowRoot.querySelector('.why').textContent,'Too short to judge','short replies are never sent to the model');assert.match(root(1).textContent,/Looks human/,'every scanned reply shows its verdict');
 // theme: readable on both light and dark sites, and when the site flips at runtime
 assert.equal(hosts()[0].dataset.superchromeTheme,'light');w.document.body.style.background='rgb(12,16,22)';await wait(1700);assert.equal(hosts()[0].dataset.superchromeTheme,'dark');assert.equal(hosts()[0].style.getPropertyValue('--sc-text'),'#eef3ff');w.document.body.style.background='white';
 // user marks the AI one as NOT AI: dimming and author count go away, buttons reflect it
@@ -113,7 +113,7 @@ root(0).querySelector('[data-label=human]').click();await wait(200);
 assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);assert.equal(badge(0).hidden,true);assert.equal(root(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'true');assert.match(root(0).textContent,/Marked as not AI/);assert.equal(chips()[0].shadowRoot.querySelector('.chip-badge').hidden,true);
 // toggling the same choice clears it; then mark the other reply AI
 root(0).querySelector('[data-label=human]').click();await wait(200);assert.equal(root(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'false');
-root(1).querySelector('[data-label=ai]').click();await wait(200);assert.equal(badge(1).hidden,false);assert.match(badge(1).textContent,/Marked as AI/);assert.equal(chips()[1].shadowRoot.querySelector('.chip-badge').textContent,'AI ×1');assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,1);
+root(1).querySelector('[data-label=ai]').click();await wait(200);assert.equal(badge(1).hidden,false);assert.match(badge(1).textContent,/Marked as AI/);assert.doesNotMatch(root(1).textContent,/Looks human/);assert.equal(chips()[1].shadowRoot.querySelector('.chip-badge').textContent,'AI ×1');assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,2,'cleared reply is re-scanned (model flags it again), marked one is dimmed too');
 // LinkedIn re-renders and drops our nodes: they come back; recycled elements for a new comment are rebuilt
 hosts()[1].remove();chips()[1].remove();await wait(600);assert.equal(hosts().length,3);
 // engine removed: everything is cleaned up

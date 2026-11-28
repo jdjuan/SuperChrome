@@ -32,7 +32,7 @@ importScripts('ai-core.js', 'ai-providers.js');
   tally(entry);
  }
  const counts = (authors, slugs) => Object.fromEntries([...new Set(slugs)].filter(s => authors[s]).map(s => [s, { ai: authors[s].ai, ok: authors[s].ok }]));
- const view = v => ({ ai: !!v.ai, conf: v.c, reason: v.r || '', user: !!v.u });
+ const view = v => ({ ai: !!v.ai, maybe: !!v.m, conf: v.c, reason: v.r || '', user: !!v.u });
 
  // Chrome's built-in model (Gemini Nano). It must already be downloaded; the popup does that on a click.
  async function nano(user) {
@@ -89,7 +89,7 @@ importScripts('ai-core.js', 'ai-providers.js');
      const existing = fresh.aiVerdicts[item.id];
      if (existing?.u) { verdicts[item.id] = view(existing); continue; }
      const isAi = r.ai && r.confidence >= THRESHOLD;
-     fresh.aiVerdicts[item.id] = { ai: isAi ? 1 : 0, c: r.confidence, r: r.reason, t: Date.now() };
+     fresh.aiVerdicts[item.id] = { ai: isAi ? 1 : 0, m: r.ai && !isAi ? 1 : 0, c: r.confidence, r: r.reason, t: Date.now() };
      mark(fresh.aiAuthors, item, item.id, isAi);
      verdicts[item.id] = view(fresh.aiVerdicts[item.id]);
     }
