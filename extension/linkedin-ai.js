@@ -23,7 +23,7 @@
  [hidden]{display:none!important}
  .rail{position:absolute;width:3px;border-radius:2px;background:var(--ai-edge)}
  .slot{position:absolute;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none}
- .badge{box-sizing:border-box;height:18px;min-width:26px;padding:0 7px;margin:0;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;font:800 10px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.03em;background:transparent;color:var(--soft-text);border:1px solid var(--soft-edge);white-space:nowrap}
+ .badge{box-sizing:border-box;height:18px;min-width:26px;padding:0 7px;margin:0;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;font:800 10px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.03em;background:var(--page-bg,#fff);color:var(--soft-text);border:1px solid var(--soft-edge);white-space:nowrap}
  .badge svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
  .badge.ai{background:var(--ai);color:var(--ai-ink);border-color:var(--ai)}
  .badge.maybe{color:var(--ai);border-color:var(--ai)}
@@ -33,7 +33,7 @@
  @keyframes pulse{50%{transform:scale(2.2)}}
  @media(prefers-reduced-motion:reduce){.badge.scan svg{animation:none}}
  .badge:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:2px}
- .count{font-size:10px;font-weight:650;line-height:1.1;color:var(--sc-muted,#526078);white-space:nowrap;pointer-events:auto}
+ .count{padding:0 4px;border-radius:6px;background:var(--page-bg,#fff);font-size:11px;font-weight:700;line-height:1.3;color:var(--soft-text);white-space:nowrap;pointer-events:auto}
  .pop{position:absolute;width:280px;box-sizing:border-box;padding:12px 14px;border-radius:14px;background:var(--sc-surface,#fff);color:var(--sc-text,#182238);border:1px solid var(--sc-border,#bdc8da);box-shadow:0 10px 30px -8px #18243a59;pointer-events:auto}
  .pop h5{margin:0 0 2px;font-size:13px;font-weight:700;color:var(--sc-text,#182238)}
  .pop h5.ai{color:var(--ai)}
@@ -96,6 +96,14 @@
  }
  const toggle = state => setOpen(state, !state.open);
 
+ function pageBackground(node) {
+  for (; node; node = node.parentElement) {
+   const color = getComputedStyle(node).backgroundColor;
+   if (color && color !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(color)) return color;
+  }
+  return '';
+ }
+
  function place(state) {
   const { el, host, data } = state;
   if (!host.isConnected || host.parentElement !== el) {
@@ -116,6 +124,7 @@
    pop.style.left = '0px'; pop.style.top = `${avatar.height + 48}px`;
    rail.style.left = '-11px'; rail.style.top = '0px'; rail.style.height = `${Math.max(avatar.height, text.bottom - avatar.top)}px`;
   }
+  host.style.setProperty('--page-bg', pageBackground(el));
   globalThis.SuperChromeTheme?.apply(host);
  }
 
@@ -153,7 +162,7 @@
   who.hidden = !n;
   if (n) setText(who, `${data.name || 'This person'}: ${n} repl${n === 1 ? 'y' : 'ies'} flagged as AI so far.`);
   count.hidden = !n;
-  if (n) { setText(count, `${n} flagged`); count.title = `${n} repl${n === 1 ? 'y' : 'ies'} by ${data.name || 'this person'} flagged as AI`; }
+  if (n) { setText(count, `${n}x`); count.title = `${data.name || 'This person'} has ${n} repl${n === 1 ? 'y' : 'ies'} flagged as AI`; }
   shadow.querySelector('.rail').hidden = !flagged;
   const label = verdict?.user ? (verdict.ai ? 'ai' : 'human') : '';
   for (const button of shadow.querySelectorAll('.seg button')) button.setAttribute('aria-pressed', String(button.dataset.label === label));

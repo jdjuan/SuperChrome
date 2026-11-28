@@ -107,7 +107,7 @@ assert.equal(kind(0),'ai');assert.equal(badge(0).className,'badge ai');assert.eq
 assert.equal(pop(0).hidden,true,'details are one click away');
 const first=comments()[0];assert.equal(first.querySelector('[data-superchrome-ai-dim]')!==null,true,'AI reply dimmed, still in the page');assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,1);assert.notEqual(w.getComputedStyle(first.querySelector('[data-superchrome-ai-dim]')).display,'none');
 assert.equal(root(0).querySelector('.rail').hidden,false);assert.equal(root(1).querySelector('.rail').hidden,true,'rail only on likely-AI replies');
-assert.equal(count(0).hidden,false);assert.equal(count(0).textContent,'1 flagged','the person\'s AI count sits under the badge');assert.equal(count(1).hidden,true);
+assert.equal(count(0).hidden,false);assert.equal(count(0).textContent,'1x','the person\'s AI count sits under the badge');assert.equal(count(1).hidden,true);
 // details open on click, show the reason, and close again
 badge(0).click();assert.equal(pop(0).hidden,false);assert.equal(hosts()[0].style.zIndex,'2147483000','open details sit above neighbours');assert.equal(badge(0).getAttribute('aria-expanded'),'true');assert.match(pop(0).textContent,/Likely AI/);assert.match(pop(0).textContent,/Generic praise/);assert.match(pop(0).textContent,/Ana Lopez: 1 reply flagged as AI/);
 badge(1).click();assert.equal(pop(0).hidden,true,'only one popover at a time');assert.equal(pop(1).hidden,false);assert.match(pop(1).textContent,/Looks human/);assert.match(pop(1).textContent,/Specific personal experience/);
@@ -120,7 +120,7 @@ badge(0).click();pop(0).querySelector('[data-label=human]').click();await wait(2
 assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);assert.equal(kind(0),'ok');assert.match(badge(0).className,/mine/);assert.equal(pop(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'true');assert.match(pop(0).textContent,/Marked as not AI by you/);assert.equal(count(0).hidden,true);
 // pressing the same choice clears it (the reply is scanned again); then mark the other reply AI
 pop(0).querySelector('[data-label=human]').click();await wait(400);assert.equal(pop(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'false');
-badge(1).click();pop(1).querySelector('[data-label=ai]').click();await wait(250);assert.equal(kind(1),'ai');assert.match(pop(1).textContent,/Marked as AI by you/);assert.equal(count(1).textContent,'1 flagged');assert.equal(root(1).querySelector('.rail').hidden,false);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,2,'cleared reply is re-scanned (model flags it again), marked one is dimmed too');
+badge(1).click();pop(1).querySelector('[data-label=ai]').click();await wait(250);assert.equal(kind(1),'ai');assert.match(pop(1).textContent,/Marked as AI by you/);assert.equal(count(1).textContent,'1x');assert.equal(root(1).querySelector('.rail').hidden,false);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,2,'cleared reply is re-scanned (model flags it again), marked one is dimmed too');
 // LinkedIn re-renders and drops our nodes: they come back
 hosts()[1].remove();await wait(1300);assert.equal(hosts().length,3);
 // engine removed: everything is cleaned up
