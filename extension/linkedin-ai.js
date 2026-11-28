@@ -9,31 +9,35 @@
  let enabled = false, style, toast, scheduled = false, flushing = false, blockedUntil = 0, io, openState = null;
  const states = new WeakMap(), live = new Set(), queued = new Set(), authorCounts = new Map(), visible = new WeakSet();
 
- const ICONS = {
-  ai: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
-  ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-  maybe: '<path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8"/><path d="M12 17v.2"/>',
-  short: '<path d="M7 12h10"/>',
-  scan: '<circle cx="12" cy="12" r="1.2"/>'
+ const SVG = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+ const FACES = {
+  ai: 'AI',
+  maybe: 'AI?',
+  ok: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  short: SVG('<path d="M7 12h10"/>'),
+  scan: SVG('<circle cx="12" cy="12" r="1.6"/>')
  };
  const CSS = `
- :host{all:initial;position:absolute;left:0;top:0;width:0;height:0;z-index:3;pointer-events:none;font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sc-text,#182238);--ring:#fff;--ai-bg:#fff1e6;--ai-text:#8a3b00;--ai-edge:#e8a36b;--soft-bg:#eaeef5;--soft-text:#33415c;--soft-edge:#b4bfd3;--ink:#fff}
- :host([data-superchrome-theme=dark]){--ring:#1c2940;--ai-bg:#4a2a12;--ai-text:#ffd2a8;--ai-edge:#b5702f;--soft-bg:#34405a;--soft-text:#e1e8f6;--soft-edge:#65748c;--ink:#142346}
+ :host{all:initial;position:absolute;left:0;top:0;width:0;height:0;z-index:3;pointer-events:none;font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sc-text,#182238);--ai:#5b3fd1;--ai-ink:#fff;--ai-edge:#8b6cf0;--soft-edge:#8793a8;--soft-text:#46546e;--ink:#fff}
+ :host([data-superchrome-theme=dark]){--ai:#b9a7ff;--ai-ink:#1b0f4a;--ai-edge:#8b72e0;--soft-edge:#7a89a6;--soft-text:#c3cee3;--ink:#142346}
  [hidden]{display:none!important}
  .rail{position:absolute;width:3px;border-radius:2px;background:var(--ai-edge)}
- .badge{position:absolute;box-sizing:border-box;width:20px;height:20px;padding:0;margin:0;border-radius:50%;display:grid;place-items:center;pointer-events:auto;cursor:pointer;font:inherit;background:var(--soft-bg);color:var(--soft-text);border:0;box-shadow:0 0 0 2px var(--ring),0 0 0 3px var(--soft-edge)}
- .badge svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
- .badge.ai{background:var(--ai-bg);color:var(--ai-text);box-shadow:0 0 0 2px var(--ring),0 0 0 3px var(--ai-edge)}
- .badge.mine{box-shadow:0 0 0 2px var(--ring),0 0 0 4px var(--sc-accent,#294cc7)}
+ .slot{position:absolute;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none}
+ .badge{box-sizing:border-box;height:18px;min-width:26px;padding:0 7px;margin:0;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;font:800 10px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.03em;background:transparent;color:var(--soft-text);border:1px solid var(--soft-edge);white-space:nowrap}
+ .badge svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+ .badge.ai{background:var(--ai);color:var(--ai-ink);border-color:var(--ai)}
+ .badge.maybe{color:var(--ai);border-color:var(--ai)}
+ .badge.mine{box-shadow:0 0 0 2px var(--sc-accent,#294cc7)}
  .badge.scan{opacity:.7}
  .badge.scan svg{animation:pulse 1.1s ease-in-out infinite}
- @keyframes pulse{50%{transform:scale(2.4)}}
+ @keyframes pulse{50%{transform:scale(2.2)}}
  @media(prefers-reduced-motion:reduce){.badge.scan svg{animation:none}}
- .badge:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:3px}
- .count{position:absolute;box-sizing:content-box;min-width:14px;height:14px;padding:0 3px;border-radius:10px;display:grid;place-items:center;background:var(--ai-text);color:var(--ai-bg);font-size:10px;font-weight:700;line-height:1;border:2px solid var(--ring);pointer-events:auto}
+ .badge:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:2px}
+ .count{font-size:10px;font-weight:650;line-height:1.1;color:var(--sc-muted,#526078);white-space:nowrap;pointer-events:auto}
  .pop{position:absolute;width:280px;box-sizing:border-box;padding:12px 14px;border-radius:14px;background:var(--sc-surface,#fff);color:var(--sc-text,#182238);border:1px solid var(--sc-border,#bdc8da);box-shadow:0 10px 30px -8px #18243a59;pointer-events:auto}
  .pop h5{margin:0 0 2px;font-size:13px;font-weight:700;color:var(--sc-text,#182238)}
- .pop h5.ai{color:var(--ai-text)}
+ .pop h5.ai{color:var(--ai)}
+ :host([data-superchrome-theme=light]) .pop h5.ai{color:#4a2fb5}
  .pop p{margin:0 0 8px;color:var(--sc-muted,#526078)}
  .pop .who{padding-top:8px;border-top:1px solid var(--sc-border,#bdc8da)}
  .seg{display:flex;border:1px solid var(--sc-border,#bdc8da);border-radius:10px;overflow:hidden;margin-top:4px}
@@ -48,8 +52,7 @@
 
  const words = text => text.split(/\s+/).filter(Boolean).length;
  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
- const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
-
+ 
  function parse(el) {
   const id = el.getAttribute('componentkey').match(/,(\d+)\)$/)?.[1];
   const box = el.querySelector(TEXT);
@@ -77,7 +80,7 @@
   const host = document.createElement('div');
   host.dataset.superchrome = 'linkedin-ai';
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.innerHTML = `<style>${CSS}</style><div class="rail" hidden></div><button type="button" class="badge" aria-haspopup="dialog" aria-expanded="false"></button><span class="count" hidden></span><div class="pop" role="dialog" aria-label="SuperChrome reply scan" hidden><h5></h5><p class="why"></p><p class="who" hidden></p><div class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false">AI</button><button type="button" data-label="human" aria-pressed="false">Not AI</button></div></div>`;
+  shadow.innerHTML = `<style>${CSS}</style><div class="rail" hidden></div><div class="slot"><button type="button" class="badge" aria-haspopup="dialog" aria-expanded="false"></button><span class="count" hidden></span></div><div class="pop" role="dialog" aria-label="SuperChrome reply scan" hidden><h5></h5><p class="why"></p><p class="who" hidden></p><div class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false">AI</button><button type="button" data-label="human" aria-pressed="false">Not AI</button></div></div>`;
   const state = { id: data.id, el, host, shadow, data, verdict: null, pending: false, failed: false, open: false };
   shadow.querySelector('.badge').addEventListener('click', event => { event.stopPropagation(); toggle(state); });
   for (const button of shadow.querySelectorAll('.seg button')) button.addEventListener('click', () => choose(el, button.dataset.label));
@@ -107,10 +110,10 @@
    const x = avatar.left - box.left, y = avatar.top - box.top;
    host.style.left = `${x}px`; host.style.top = `${y}px`;
    const s = host.shadowRoot;
-   const badge = s.querySelector('.badge'), count = s.querySelector('.count'), pop = s.querySelector('.pop'), rail = s.querySelector('.rail');
-   badge.style.left = `${avatar.width - 15}px`; badge.style.top = `${avatar.height - 16}px`;
-   count.style.left = '-8px'; count.style.top = '-8px';
-   pop.style.left = '0px'; pop.style.top = `${avatar.height + 8}px`;
+   const slot = s.querySelector('.slot'), pop = s.querySelector('.pop'), rail = s.querySelector('.rail');
+   // The badge sits in the empty gutter under the photo, so the face stays uncovered.
+   slot.style.left = '0px'; slot.style.top = `${avatar.height + 4}px`; slot.style.width = `${avatar.width}px`;
+   pop.style.left = '0px'; pop.style.top = `${avatar.height + 48}px`;
    rail.style.left = '-11px'; rail.style.top = '0px'; rail.style.height = `${Math.max(avatar.height, text.bottom - avatar.top)}px`;
   }
   globalThis.SuperChromeTheme?.apply(host);
@@ -135,8 +138,8 @@
   const { shadow, data, verdict } = state;
   const d = describe(state), flagged = d.kind === 'ai';
   const badge = shadow.querySelector('.badge'), count = shadow.querySelector('.count'), pop = shadow.querySelector('.pop');
-  badge.className = ['badge', d.kind === 'ai' ? 'ai' : '', d.kind === 'scan' ? 'scan' : '', d.mine ? 'mine' : ''].filter(Boolean).join(' ');
-  if (badge.dataset.kind !== d.kind) { badge.innerHTML = icon(d.kind); badge.dataset.kind = d.kind; }
+  badge.className = ['badge', d.kind === 'ai' ? 'ai' : '', d.kind === 'maybe' ? 'maybe' : '', d.kind === 'scan' ? 'scan' : '', d.mine ? 'mine' : ''].filter(Boolean).join(' ');
+  if (badge.dataset.kind !== d.kind) { badge.innerHTML = FACES[d.kind]; badge.dataset.kind = d.kind; }
   badge.setAttribute('aria-label', `${d.title}. Open details`);
   badge.title = d.title;
   badge.setAttribute('aria-expanded', String(state.open));
@@ -150,7 +153,7 @@
   who.hidden = !n;
   if (n) setText(who, `${data.name || 'This person'}: ${n} repl${n === 1 ? 'y' : 'ies'} flagged as AI so far.`);
   count.hidden = !n;
-  if (n) { setText(count, String(n)); count.title = `${n} repl${n === 1 ? 'y' : 'ies'} by ${data.name || 'this person'} flagged as AI`; }
+  if (n) { setText(count, `${n} flagged`); count.title = `${n} repl${n === 1 ? 'y' : 'ies'} by ${data.name || 'this person'} flagged as AI`; }
   shadow.querySelector('.rail').hidden = !flagged;
   const label = verdict?.user ? (verdict.ai ? 'ai' : 'human') : '';
   for (const button of shadow.querySelectorAll('.seg button')) button.setAttribute('aria-pressed', String(button.dataset.label === label));
