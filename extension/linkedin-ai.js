@@ -80,7 +80,7 @@
   const host = document.createElement('div');
   host.dataset.superchrome = 'linkedin-ai';
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.innerHTML = `<style>${CSS}</style><div class="rail" hidden></div><div class="slot"><button type="button" class="badge" aria-haspopup="dialog" aria-expanded="false"></button><span class="count" hidden></span></div><div class="pop" role="dialog" aria-label="SuperChrome reply scan" hidden><h5></h5><p class="why"></p><p class="who" hidden></p><div class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false">AI</button><button type="button" data-label="human" aria-pressed="false">Not AI</button></div></div>`;
+  shadow.innerHTML = `<style>${CSS}</style><div class="rail" hidden></div><div class="slot"><button type="button" class="badge" aria-haspopup="dialog" aria-expanded="false"></button><span class="count" hidden></span></div><div class="pop" role="dialog" aria-label="SuperChrome reply scan" hidden><h5></h5><p class="why"></p><p class="who" hidden></p><div class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false">AI</button><button type="button" data-label="unsure" aria-pressed="false">Not sure</button><button type="button" data-label="human" aria-pressed="false">Not AI</button></div></div>`;
   const state = { id: data.id, el, host, shadow, data, verdict: null, pending: false, failed: false, open: false };
   shadow.querySelector('.badge').addEventListener('click', event => { event.stopPropagation(); toggle(state); });
   for (const button of shadow.querySelectorAll('.seg button')) button.addEventListener('click', () => choose(el, button.dataset.label));
@@ -132,6 +132,7 @@
   const { verdict, pending, failed, data } = state;
   const mine = !!verdict?.user, flagged = !!verdict?.ai, unsure = !flagged && !!verdict?.maybe && !mine;
   if (verdict) {
+   if (mine && !flagged && verdict.maybe) return { kind: 'maybe', mine, title: 'Marked as not sure by you', body: 'You marked this reply as impossible to judge. SuperChrome learns from it.' };
    if (mine) return { kind: flagged ? 'ai' : 'ok', mine, title: flagged ? 'Marked as AI by you' : 'Marked as not AI by you', body: flagged ? 'You marked this reply as written by AI. SuperChrome learns from it.' : 'You marked this reply as written by a person. SuperChrome learns from it.' };
    if (flagged) return { kind: 'ai', title: 'Likely AI', body: verdict.reason || 'This reads like AI-written text.' };
    if (unsure) return { kind: 'maybe', title: 'Not sure', body: verdict.reason || 'Some signs of AI, but not enough to say.' };
@@ -164,7 +165,7 @@
   count.hidden = !n;
   if (n) { setText(count, `${n}x`); count.title = `${data.name || 'This person'} has ${n} repl${n === 1 ? 'y' : 'ies'} flagged as AI`; }
   shadow.querySelector('.rail').hidden = !flagged;
-  const label = verdict?.user ? (verdict.ai ? 'ai' : 'human') : '';
+  const label = verdict?.user ? (verdict.ai ? 'ai' : (verdict.maybe ? 'unsure' : 'human')) : '';
   for (const button of shadow.querySelectorAll('.seg button')) button.setAttribute('aria-pressed', String(button.dataset.label === label));
   data.anchor.toggleAttribute(dimAttr, flagged);
  }
@@ -252,7 +253,7 @@
  async function choose(el, wanted) {
   const state = states.get(el);
   if (!state) return;
-  const current = state.verdict?.user ? (state.verdict.ai ? 'ai' : 'human') : '';
+  const current = state.verdict?.user ? (state.verdict.ai ? 'ai' : (state.verdict.maybe ? 'unsure' : 'human')) : '';
   const reply = await send({ type: 'ai:label', label: wanted === current ? 'clear' : wanted, id: state.id, slug: state.data.slug, name: state.data.name, text: state.data.text });
   if (reply?.error) { say(reply.message || 'Could not save your answer.'); return; }
   state.verdict = reply.verdict;

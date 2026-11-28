@@ -22,11 +22,11 @@ importScripts('ai-core.js', 'ai-providers.js');
   keys.sort((a, b) => score(map[a]) - score(map[b]));
   for (const key of keys.slice(0, keys.length - limit)) delete map[key];
  }
- function mark(authors, who, id, isAi) {
+ function mark(authors, who, id, state) {
   if (!who?.slug) return;
   const entry = authors[who.slug] || (authors[who.slug] = { n: who.name || who.slug, ai: 0, ok: 0, c: {} });
   if (who.name) entry.n = who.name;
-  entry.c[id] = isAi ? 1 : 0;
+  if (state === null) delete entry.c[id]; else entry.c[id] = state ? 1 : 0;
   const ids = Object.keys(entry.c);
   if (ids.length > MAX_AUTHOR_IDS) for (const old of ids.slice(0, ids.length - MAX_AUTHOR_IDS)) delete entry.c[old];
   entry.t = Date.now();
@@ -88,9 +88,9 @@ importScripts('ai-core.js', 'ai-providers.js');
      if (!r) continue;
      const existing = fresh.aiVerdicts[item.id];
      if (existing?.u) { verdicts[item.id] = view(existing); continue; }
-     const isAi = r.ai && r.confidence >= THRESHOLD;
-     fresh.aiVerdicts[item.id] = { ai: isAi ? 1 : 0, m: r.ai && !isAi ? 1 : 0, c: r.confidence, r: r.reason, t: Date.now() };
-     mark(fresh.aiAuthors, item, item.id, isAi);
+     const isAi = r.ai && r.confidence >= THRESHOLD, maybe = r.unsure || (r.ai && !isAi);
+     fresh.aiVerdicts[item.id] = { ai: isAi ? 1 : 0, m: maybe ? 1 : 0, c: r.confidence, r: r.reason, t: Date.now() };
+     mark(fresh.aiAuthors, item, item.id, isAi ? 1 : (maybe ? null : 0));
      verdicts[item.id] = view(fresh.aiVerdicts[item.id]);
     }
     trim(fresh.aiVerdicts, MAX_VERDICTS, v => v.t || 0);
@@ -114,13 +114,14 @@ importScripts('ai-core.js', 'ai-providers.js');
     if (s.aiAuthors[slug]) { delete s.aiAuthors[slug].c[id]; tally(s.aiAuthors[slug]); }
     s.aiLabels = s.aiLabels.filter(l => l.i !== id);
    } else {
-    const isAi = message.label === 'ai';
+    // 'ai', 'human' or 'unsure': an honest "cannot tell" is a valid answer and teaches too.
+    const state = message.label === 'ai' ? 1 : (message.label === 'human' ? 0 : null), isAi = state === 1;
     const known = s.aiVerdicts[id];
-    s.aiVerdicts[id] = { ai: isAi ? 1 : 0, c: 100, r: known?.u || !known ? '' : known.r, u: 1, t: Date.now() };
-    mark(s.aiAuthors, who, id, isAi);
+    s.aiVerdicts[id] = { ai: isAi ? 1 : 0, m: state === null ? 1 : 0, c: 100, r: known?.u || !known ? '' : known.r, u: 1, t: Date.now() };
+    mark(s.aiAuthors, who, id, state);
     const prev = s.aiLabels.find(l => l.i === id);
     s.aiLabels = s.aiLabels.filter(l => l.i !== id);
-    if (text) s.aiLabels.push({ i: id, t: S.clip(text, 400), l: isAi ? 1 : 0, o: prev ? prev.o : (known && !known.u ? (known.ai ? 1 : 0) : null), r: prev ? prev.r : (known && !known.u ? known.r || '' : ''), q: ++s.aiProfile.next });
+    if (text) s.aiLabels.push({ i: id, t: S.clip(text, 400), l: state === null ? 2 : state, o: prev ? prev.o : (known && !known.u ? (known.ai ? 1 : (known.m ? 2 : 0)) : null), r: prev ? prev.r : (known && !known.u ? known.r || '' : ''), q: ++s.aiProfile.next });
     if (s.aiLabels.length > MAX_LABELS) s.aiLabels = s.aiLabels.slice(-MAX_LABELS);
    }
    await chrome.storage.local.set({ aiVerdicts: s.aiVerdicts, aiAuthors: s.aiAuthors, aiLabels: s.aiLabels, aiProfile: s.aiProfile });

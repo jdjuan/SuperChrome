@@ -11,8 +11,9 @@ function storage(initial={}){const data={...initial};const listeners=[];return{d
 (async()=>{
 // ---- core ------------------------------------------------------------------
 const ctx={console};vm.createContext(ctx);vm.runInContext(read('ai-core.js'),ctx);const S=ctx.SuperChromeAI;
-assert.deepEqual(JSON.parse(JSON.stringify(S.parse('```json\n{"results":[{"id":"c1","ai":true,"confidence":88,"reason":"Generic praise"},{"id":"c2","ai":false,"confidence":20,"reason":""}]}\n```'))),{c1:{ai:true,confidence:88,reason:'Generic praise'},c2:{ai:false,confidence:20,reason:''}});
-assert.deepEqual(Object.keys(S.parse('not json')),[]);assert.equal(S.parse('[{"id":"c1","ai":true,"confidence":70,"reason":"x"}]').c1.ai,true);
+assert.deepEqual(JSON.parse(JSON.stringify(S.parse('```json\n{"results":[{"id":"c1","ai":true,"confidence":88,"reason":"Generic praise"},{"id":"c2","ai":false,"confidence":20,"reason":""}]}\n```'))),{c1:{ai:true,unsure:false,confidence:88,reason:'Generic praise'},c2:{ai:false,unsure:false,confidence:20,reason:''}});
+assert.deepEqual(Object.keys(S.parse('not json')),[]);
+assert.equal(S.parse('{"results":[{"id":"c1","verdict":"unsure","confidence":40,"reason":"Too generic to tell"}]}').c1.unsure,true);assert.equal(S.parse('{"results":[{"id":"c1","verdict":"ai","confidence":90,"reason":"x"}]}').c1.ai,true);assert.equal(S.parse('{"results":[{"id":"c1","verdict":"human","confidence":80,"reason":"x"}]}').c1.ai,false);assert.match(S.SYSTEM,/unsure/);assert.equal(S.parse('[{"id":"c1","ai":true,"confidence":70,"reason":"x"}]').c1.ai,true);
 const prompt=JSON.parse(S.buildPrompt({post:'P',items:[{id:'c1',author:'Ana',text:'hello '.repeat(300),prior:2}],examples:{ai:['a'],human:['h']}},{text:100}));
 assert.equal(prompt.comments[0].authorFlaggedBefore,2);assert.ok(prompt.comments[0].text.length<=101);assert.deepEqual(prompt.userVerdicts.markedAI,['a']);
 assert.equal(S.pickDefaultModel('anthropic',['claude-opus-5-5','claude-haiku-5-5','claude-sonnet-5-5']),'claude-haiku-5-5');
@@ -69,6 +70,11 @@ b.st.data.aiVerdicts['111'].t=1;R.reply=JSON.stringify({results:[{id:'c1',ai:tru
 r=await b.send({type:'ai:classify',post:'',items:[{id:'111',slug:'ana',name:'Ana',text:'Great insights, thanks for sharing this with us all!'}]});assert.equal(r.verdicts['111'].ai,false);
 // clearing forgets the verdict and the author's count
 r=await b.send({type:'ai:label',label:'clear',id:'222',slug:'bo',name:'Bo'});assert.equal(r.verdict,null);assert.deepEqual(JSON.parse(JSON.stringify(r.authors.bo)),{ai:0,ok:1});
+// the model may honestly say unsure: shown as Not sure, never counted against the person
+R.reply=JSON.stringify({results:[{id:'c1',verdict:'unsure',confidence:50,reason:'Too generic to tell'}]});
+r=await b.send({type:'ai:classify',post:'',items:[{id:'700',slug:'ed',name:'Ed',text:'A generic comment that could be anyone, long enough.'}]});assert.equal(r.verdicts['700'].ai,false);assert.equal(r.verdicts['700'].maybe,true);assert.equal(r.verdicts['700'].reason,'Too generic to tell');assert.deepEqual(JSON.parse(JSON.stringify(r.authors.ed||{ai:0,ok:0})),{ai:0,ok:0});
+// the user can answer "not sure" too: it sticks, counts for nobody and is remembered as such
+r=await b.send({type:'ai:label',label:'unsure',id:'700',slug:'ed',name:'Ed',text:'A generic comment that could be anyone, long enough.'});assert.equal(r.verdict.user,true);assert.equal(r.verdict.maybe,true);assert.equal(r.verdict.ai,false);assert.equal(b.st.data.aiLabels.at(-1).l,2);
 // below-threshold "ai" answers are not flagged
 R.reply=JSON.stringify({results:[{id:'c1',ai:true,confidence:40,reason:'maybe'}]});
 r=await b.send({type:'ai:classify',post:'',items:[{id:'555',slug:'di',name:'Di',text:'Some borderline comment which is long enough.'}]});assert.equal(r.verdicts['555'].ai,false);assert.equal(r.verdicts['555'].maybe,true,'low-confidence AI guesses show as Not sure');
@@ -93,6 +99,7 @@ r=await b.send({type:'ai:classify',post:'',items:[{id:'555',slug:'di',name:'Di',
  assert.deepEqual(picked.ai,['Great insights, thanks for sharing this with us all'],'closest AI mark, disagreement first');
  assert.deepEqual(picked.human,['We tried this at my last job and it failed badly'],'a disagreement is picked over an unrelated human mark');
  assert.equal(JSON.parse(JSON.stringify(S.pickExamples(marks,[{text:'x'}],3))).ai.length,2);
+ assert.deepEqual(JSON.parse(JSON.stringify(S.pickExamples([{t:'ok cool',l:2,q:1}],[{text:'ok cool'}],2))).unsure,['ok cool']);assert.equal(JSON.parse(S.buildDistillPrompt({marks:[{t:'ok cool',l:2,o:1}]})).newMarks[0].userSaid,'unsure');assert.equal(JSON.parse(S.buildPrompt({items:[],examples:{unsure:['ok cool']}})).userVerdicts.markedUnsure[0],'ok cool');
  assert.equal(S.parseGuide('```json\n{"guide":"Short praise is human."}\n```'),'Short praise is human.');assert.equal(S.parseGuide('nope'),null);
  assert.match(S.systemFor('Trust short praise.'),/outranks the general signs above:\nTrust short praise\./);assert.equal(S.systemFor(''),S.SYSTEM);
  const g=await backend({aiEngine:'anthropic',aiKeys:{anthropic:'k'},aiModels:{anthropic:'claude-haiku-5-5'}});
@@ -158,6 +165,9 @@ assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);assert.
 // pressing the same choice clears it (the reply is scanned again); then mark the other reply AI
 pop(0).querySelector('[data-label=human]').click();await wait(400);assert.equal(pop(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'false');
 badge(1).click();pop(1).querySelector('[data-label=ai]').click();await wait(250);assert.equal(kind(1),'ai');assert.match(pop(1).textContent,/Marked as AI by you/);assert.equal(count(1).textContent,'1x');assert.equal(root(1).querySelector('.rail').hidden,false);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,2,'cleared reply is re-scanned (model flags it again), marked one is dimmed too');
+// the user may answer "not sure": neutral mark, no dimming, no count, and it can be undone
+badge(1).click();pop(1).querySelector('[data-label=unsure]').click();await wait(250);assert.equal(pop(1).querySelectorAll('.seg button').length,3,'AI, Not sure, Not AI');assert.equal(kind(1),'maybe');assert.match(badge(1).className,/mine/);assert.match(pop(1).textContent,/Marked as not sure by you/);assert.equal(pop(1).querySelector('[data-label=unsure]').getAttribute('aria-pressed'),'true');assert.equal(count(1).hidden,true);assert.equal(root(1).querySelector('.rail').hidden,true);
+pop(1).querySelector('[data-label=unsure]').click();await wait(400);assert.equal(pop(1).querySelector('[data-label=unsure]').getAttribute('aria-pressed'),'false');
 // LinkedIn re-renders and drops our nodes: they come back
 hosts()[1].remove();await wait(1300);assert.equal(hosts().length,3);
 // engine removed: everything is cleaned up
