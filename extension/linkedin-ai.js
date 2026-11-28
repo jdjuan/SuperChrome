@@ -269,7 +269,7 @@
  }
 
  function apply(settings) {
-  const next = !!settings.aiEngine && settings.aiScan !== false;
+  const next = !!settings.aiEngine && settings.aiScan !== false && settings.labsEnabled !== false;
   if (next === enabled) return;
   enabled = next;
   if (!enabled) { disable(); return; }
@@ -287,9 +287,9 @@
  setInterval(() => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } if (enabled && toast) globalThis.SuperChromeTheme?.apply(toast); }, 1000);
  addEventListener('resize', () => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } });
  document.addEventListener('click', event => { if (openState && !event.composedPath().includes(openState.host)) setOpen(openState, false); }, true);
- chrome.storage.local.get({ aiEngine: '', aiScan: true }).then(apply).catch(() => {});
+ chrome.storage.local.get({ aiEngine: '', aiScan: true, labsEnabled: null }).then(apply).catch(() => {});
  chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !(changes.aiEngine || changes.aiScan)) return;
-  chrome.storage.local.get({ aiEngine: '', aiScan: true }).then(settings => { if (changes.aiEngine && enabled) { blockedUntil = 0; for (const el of live) { const s = states.get(el); if (s) s.failed = false; } schedule(); } apply(settings); }).catch(() => {});
+  if (area !== 'local' || !(changes.aiEngine || changes.aiScan || changes.labsEnabled)) return;
+  chrome.storage.local.get({ aiEngine: '', aiScan: true, labsEnabled: null }).then(settings => { if (changes.aiEngine && enabled) { blockedUntil = 0; for (const el of live) { const s = states.get(el); if (s) s.failed = false; } schedule(); } apply(settings); }).catch(() => {});
  });
 })();

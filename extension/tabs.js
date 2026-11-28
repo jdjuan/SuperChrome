@@ -31,16 +31,18 @@
       select(tab);
     });
     tab.addEventListener('keydown', event => {
+      // Labs tabs stay out of the keyboard order until they are unlocked.
+      const open = tabs.filter(item => !item.hidden), at = open.indexOf(tab);
       let next;
-      if (['ArrowRight', 'ArrowDown'].includes(event.key)) next = (index + 1) % tabs.length;
-      if (['ArrowLeft', 'ArrowUp'].includes(event.key)) next = (index + tabs.length - 1) % tabs.length;
+      if (['ArrowRight', 'ArrowDown'].includes(event.key)) next = (at + 1) % open.length;
+      if (['ArrowLeft', 'ArrowUp'].includes(event.key)) next = (at + open.length - 1) % open.length;
       if (event.key === 'Home') next = 0;
-      if (event.key === 'End') next = tabs.length - 1;
+      if (event.key === 'End') next = open.length - 1;
       if (next === undefined) return;
       event.preventDefault();
       chosen = true;
-      select(tabs[next]);
-      tabs[next].focus();
+      select(open[next]);
+      open[next].focus();
     });
   });
 

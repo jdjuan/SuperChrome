@@ -179,7 +179,7 @@ async function popup({nano,perm=true,list}={}){
  const st=storage({});const pd=new JSDOM(read('popup.html'),{runScripts:'outside-only',url:'https://example.test'}),pw=pd.window;const asked=[];
  pw.chrome={storage:{local:st.area,onChanged:{addListener:f=>st.listeners.push(f)}},permissions:{request:async o=>{asked.push(o);return perm;},contains:async()=>perm,remove:async()=>true},tabs:{query:(q,cb)=>cb?cb([]):Promise.resolve([])}};
  pw.fetch=async(u,o)=>list?list(u,o):fetchMock(u,o);if(nano)pw.LanguageModel=nano;
- pw.eval(read('ai-core.js'));pw.eval(read('ai-providers.js'));pw.eval(read('ai-popup.js'));await wait(30);return{pw,st,asked,$:id=>pw.document.getElementById(id)};
+ pw.eval(read('labs-popup.js'));pw.eval(read('ai-core.js'));pw.eval(read('ai-providers.js'));pw.eval(read('ai-popup.js'));await wait(30);return{pw,st,asked,$:id=>pw.document.getElementById(id)};
 }
 assert.ok(new JSDOM(read('popup.html')).window.document.querySelector('#replyscan-tab[aria-label="AI Reply Scanner"]'),'named sidebar option');
 let p=await popup();assert.equal(p.$('ai-scan').checked,true);
@@ -208,6 +208,25 @@ assert.equal(p.$('ai-guide').value,'Short praise is human.');assert.match(p.$('a
 p.$('ai-guide').value='Short praise is human. Hashtag walls are AI.';p.$('ai-guide').dispatchEvent(new p.pw.Event('change'));await wait(30);assert.equal(p.st.data.aiProfile.t,'Short praise is human. Hashtag walls are AI.');assert.equal(p.st.data.aiProfile.done,2,'editing keeps progress');
 p.$('ai-guide-update').click();await wait(30);assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),{type:'ai:distill',force:true});
 p.$('ai-reset').click();await wait(10);p.$('ai-reset').click();await wait(30);assert.equal(p.st.data.aiProfile,undefined);assert.equal(p.$('ai-guide').value,'');
+
+// Labs: hidden for everyone, unlocked only by the owner (five taps on the version text)
+{
+ const tab=p=>p.$('replyscan-tab');
+ let q=await popup();assert.equal(tab(q).hidden,true,'invisible by default for new users');
+ for(let i=0;i<4;i++)q.$('update-status').click();await wait(30);assert.equal(tab(q).hidden,true,'four taps are not enough');
+ q.$('update-status').click();await wait(50);assert.equal(q.st.data.labsEnabled,true);assert.equal(tab(q).hidden,false);assert.equal(q.$('update-status').textContent,'Labs unlocked');
+ for(let i=0;i<5;i++)q.$('update-status').click();await wait(50);assert.equal(q.st.data.labsEnabled,false);assert.equal(tab(q).hidden,true,'same gesture hides it again');
+ // someone who already set up an engine before Labs existed keeps the feature
+ const st=storage({aiEngine:'anthropic'});const pd=new JSDOM(read('popup.html'),{runScripts:'outside-only',url:'https://example.test'});pd.window.chrome={storage:{local:st.area,onChanged:{addListener(){}}}};pd.window.eval(read('labs-popup.js'));await wait(30);
+ assert.equal(pd.window.document.getElementById('replyscan-tab').hidden,false);assert.equal(st.data.labsEnabled,true);
+}
+// the page does nothing when Labs is switched off, even with an engine saved
+{
+ const d2=new JSDOM('<html><body><section><div componentkey="replaceableComment_urn:li:comment:(ugcPost:7,9)"><a href="/in/x/"><img></a><p><span data-testid="expandable-text-box">A long enough reply to be scanned today</span></p></div></section></body></html>',{url:'https://www.linkedin.com/feed/update/urn:li:activity:7/',runScripts:'outside-only',pretendToBeVisual:true}).window;
+ const st2=storage({aiEngine:'anthropic',labsEnabled:false});d2.IntersectionObserver=class{observe(){}unobserve(){}};d2.chrome={storage:{local:st2.area,onChanged:{addListener:f=>st2.listeners.push(f)}},runtime:{sendMessage:async()=>({})}};
+ d2.eval(read('theme.js'));d2.eval(read('linkedin-ai.js'));await wait(400);assert.equal(d2.document.querySelectorAll('[data-superchrome=linkedin-ai]').length,0,'nothing on the page while Labs is off');
+ await st2.area.set({labsEnabled:true});await wait(500);assert.equal(d2.document.querySelectorAll('[data-superchrome=linkedin-ai]').length,1,'appears when switched on');
+}
 
 // manifest: needs only an optional, user-approved reach to the three providers
 const m=JSON.parse(read('manifest.json'));assert.deepEqual(JSON.parse(JSON.stringify(m.optional_host_permissions)),['https://api.anthropic.com/*','https://api.openai.com/*','https://generativelanguage.googleapis.com/*']);assert.ok(!m.permissions.includes('offscreen'),'no new install-time permission');assert.ok(!m.host_permissions.some(h=>/anthropic|openai|googleapis/.test(h)));
