@@ -87,37 +87,45 @@ r=await b.send({type:'ai:classify',post:'',items:[{id:'555',slug:'di',name:'Di',
 {const l=[];const x=await backend({});}
 
 // ---- content script on LinkedIn-shaped markup --------------------------------
-const comment=(id,name,slug,text)=>`<div componentkey="replaceableComment_urn:li:comment:(ugcPost:7,${id})"><div><div><a href="https://www.linkedin.com/in/${slug}/?miniProfile=1"><div><img alt=""></div></a><a href="https://www.linkedin.com/in/${slug}/"><span>${name}</span></a><button aria-label="View more options for ${name}’s comment."></button></div><div><div><p><span data-testid="expandable-text-box">${text}</span></p></div></div><div id="actions-${id}"><button aria-label="Reply">Reply</button></div></div></div>`;
+const comment=(id,name,slug,text)=>`<div componentkey="replaceableComment_urn:li:comment:(ugcPost:7,${id})"><div><div><a class="av" href="https://www.linkedin.com/in/${slug}/?miniProfile=1"><div><img alt=""></div></a><a href="https://www.linkedin.com/in/${slug}/"><span>${name}</span></a><button aria-label="View more options for ${name}’s comment."></button></div><div><div><p><span data-testid="expandable-text-box">${text}</span></p></div></div><div id="actions-${id}"><button aria-label="Reply">Reply</button></div></div></div>`;
 const html=`<html><body style="background:white"><main><div><span data-testid="expandable-text-box">I am starting a new job as an editor.</span></div><section>${comment('1','Ana Lopez','ana','Great insights, thanks for sharing this with us all!')}${comment('2','Bo Chen','bo','We tried this at my last job and it failed badly, here is why.')}${comment('3','Cy','cy','Congrats!')}</section></main></body></html>`;
 const dom=new JSDOM(html,{url:'https://www.linkedin.com/feed/update/urn:li:activity:7/',runScripts:'outside-only',pretendToBeVisual:true});const w=dom.window;
 const be=await backend({aiEngine:'anthropic',aiKeys:{anthropic:'k'},aiModels:{anthropic:'claude-haiku-5-5'}});
-const reply1=JSON.stringify({results:[{id:'c1',ai:true,confidence:92,reason:'Generic praise that fits any post'},{id:'c2',ai:false,confidence:12,reason:''}]});R.reply=reply1;
-let changed;w.IntersectionObserver=class{constructor(cb){this.cb=cb;}observe(el){setTimeout(()=>this.cb([{target:el,isIntersecting:true}]),0);}unobserve(){}};
+const reply1=JSON.stringify({results:[{id:'c1',ai:true,confidence:92,reason:'Generic praise that fits any post'},{id:'c2',ai:false,confidence:12,reason:'Specific personal experience'}]});R.reply=reply1;
+// jsdom has no layout: give avatars a box so the badge has somewhere to sit
+w.Element.prototype.getBoundingClientRect=function(){return this.classList?.contains('av')?{left:10,top:20,width:40,height:40,right:50,bottom:60}:{left:0,top:0,width:300,height:100,right:300,bottom:100};};
+w.IntersectionObserver=class{constructor(cb){this.cb=cb;}observe(el){setTimeout(()=>this.cb([{target:el,isIntersecting:true}]),0);}unobserve(){}};
 w.chrome={storage:{local:be.st.area,onChanged:{addListener:f=>be.st.listeners.push(f)}},runtime:{sendMessage:async m=>new Promise(res=>be.send(m).then(res))}};
 w.eval(read('theme.js'));w.eval(read('linkedin-ai.js'));await wait(1600);
-const doc=w.document,hosts=()=>[...doc.querySelectorAll('[data-superchrome=linkedin-ai]')],chips=()=>[...doc.querySelectorAll('[data-superchrome=linkedin-ai-chip]')];
-assert.equal(hosts().length,3,'every reply gets controls');
-const root=i=>hosts()[i].shadowRoot,badge=i=>root(i).querySelector('.badge');
-assert.equal(badge(0).hidden,false);assert.match(badge(0).textContent,/Likely AI/);assert.match(root(0).textContent,/Generic praise/);assert.equal(badge(1).hidden,true);
-const first=doc.querySelectorAll('[componentkey^="replaceableComment_"]')[0];
-assert.equal(first.querySelector('[data-superchrome-ai-dim]')!==null,true,'AI reply dimmed, still in the page');assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,1);
-assert.notEqual(w.getComputedStyle(first.querySelector('[data-superchrome-ai-dim]')).display,'none');
-assert.equal(chips()[0].previousElementSibling.textContent.trim(),'Ana Lopez','author indicator sits next to the name');
-assert.equal(chips()[0].shadowRoot.querySelector('.chip-badge').textContent,'AI ×1');assert.equal(chips()[1].shadowRoot.querySelector('.chip-badge').hidden,true);
-assert.equal(hosts()[0].previousElementSibling,first.querySelector('[data-superchrome-ai-dim]'),'controls sit right under the text');
-assert.equal(hosts()[2].shadowRoot.querySelector('.why').textContent,'Too short to judge','short replies are never sent to the model');assert.match(root(1).textContent,/Looks human/,'every scanned reply shows its verdict');
+const doc=w.document,hosts=()=>[...doc.querySelectorAll('[data-superchrome=linkedin-ai]')];
+const root=i=>hosts()[i].shadowRoot,badge=i=>root(i).querySelector('.badge'),kind=i=>badge(i).dataset.kind,pop=i=>root(i).querySelector('.pop'),count=i=>root(i).querySelector('.count');
+const comments=()=>doc.querySelectorAll('[componentkey^="replaceableComment_"]');
+assert.equal(hosts().length,3,'every reply gets a badge');
+assert.equal(hosts()[0].parentElement,comments()[0],'badge lives inside its own reply');
+assert.equal(hosts()[0].style.left,'10px');assert.equal(hosts()[0].style.top,'20px','host sits on the avatar');
+assert.equal(kind(0),'ai');assert.equal(badge(0).className,'badge ai');assert.equal(kind(1),'ok');assert.equal(kind(2),'short');
+assert.equal(pop(0).hidden,true,'details are one click away');
+const first=comments()[0];assert.equal(first.querySelector('[data-superchrome-ai-dim]')!==null,true,'AI reply dimmed, still in the page');assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,1);assert.notEqual(w.getComputedStyle(first.querySelector('[data-superchrome-ai-dim]')).display,'none');
+assert.equal(root(0).querySelector('.rail').hidden,false);assert.equal(root(1).querySelector('.rail').hidden,true,'rail only on likely-AI replies');
+assert.equal(count(0).hidden,false);assert.equal(count(0).textContent,'1','the person\'s AI count rides on the photo');assert.equal(count(1).hidden,true);
+// details open on click, show the reason, and close again
+badge(0).click();assert.equal(pop(0).hidden,false);assert.equal(hosts()[0].style.zIndex,'2147483000','open details sit above neighbours');assert.equal(badge(0).getAttribute('aria-expanded'),'true');assert.match(pop(0).textContent,/Likely AI/);assert.match(pop(0).textContent,/Generic praise/);assert.match(pop(0).textContent,/Ana Lopez: 1 reply flagged as AI/);
+badge(1).click();assert.equal(pop(0).hidden,true,'only one popover at a time');assert.equal(pop(1).hidden,false);assert.match(pop(1).textContent,/Looks human/);assert.match(pop(1).textContent,/Specific personal experience/);
+doc.body.click();assert.equal(pop(1).hidden,true,'clicking elsewhere closes it');
+assert.match(describeText(2),/Too short to judge/);function describeText(i){badge(i).click();const t=pop(i).textContent;badge(i).click();return t;}
 // theme: readable on both light and dark sites, and when the site flips at runtime
-assert.equal(hosts()[0].dataset.superchromeTheme,'light');w.document.body.style.background='rgb(12,16,22)';await wait(1700);assert.equal(hosts()[0].dataset.superchromeTheme,'dark');assert.equal(hosts()[0].style.getPropertyValue('--sc-text'),'#eef3ff');w.document.body.style.background='white';
-// user marks the AI one as NOT AI: dimming and author count go away, buttons reflect it
-root(0).querySelector('[data-label=human]').click();await wait(200);
-assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);assert.equal(badge(0).hidden,true);assert.equal(root(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'true');assert.match(root(0).textContent,/Marked as not AI/);assert.equal(chips()[0].shadowRoot.querySelector('.chip-badge').hidden,true);
-// toggling the same choice clears it; then mark the other reply AI
-root(0).querySelector('[data-label=human]').click();await wait(200);assert.equal(root(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'false');
-root(1).querySelector('[data-label=ai]').click();await wait(200);assert.equal(badge(1).hidden,false);assert.match(badge(1).textContent,/Marked as AI/);assert.doesNotMatch(root(1).textContent,/Looks human/);assert.equal(chips()[1].shadowRoot.querySelector('.chip-badge').textContent,'AI ×1');assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,2,'cleared reply is re-scanned (model flags it again), marked one is dimmed too');
-// LinkedIn re-renders and drops our nodes: they come back; recycled elements for a new comment are rebuilt
-hosts()[1].remove();chips()[1].remove();await wait(600);assert.equal(hosts().length,3);
+assert.equal(hosts()[0].dataset.superchromeTheme,'light');w.document.body.style.background='rgb(12,16,22)';await wait(1200);assert.equal(hosts()[0].dataset.superchromeTheme,'dark');assert.equal(hosts()[0].style.getPropertyValue('--sc-text'),'#eef3ff');w.document.body.style.background='white';
+// user marks the AI one as NOT AI: dimming, rail and count go away, buttons reflect it
+badge(0).click();pop(0).querySelector('[data-label=human]').click();await wait(250);
+assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);assert.equal(kind(0),'ok');assert.match(badge(0).className,/mine/);assert.equal(pop(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'true');assert.match(pop(0).textContent,/Marked as not AI by you/);assert.equal(count(0).hidden,true);
+// pressing the same choice clears it (the reply is scanned again); then mark the other reply AI
+pop(0).querySelector('[data-label=human]').click();await wait(400);assert.equal(pop(0).querySelector('[data-label=human]').getAttribute('aria-pressed'),'false');
+badge(1).click();pop(1).querySelector('[data-label=ai]').click();await wait(250);assert.equal(kind(1),'ai');assert.match(pop(1).textContent,/Marked as AI by you/);assert.equal(count(1).textContent,'1');assert.equal(root(1).querySelector('.rail').hidden,false);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,2,'cleared reply is re-scanned (model flags it again), marked one is dimmed too');
+// LinkedIn re-renders and drops our nodes: they come back
+hosts()[1].remove();await wait(1300);assert.equal(hosts().length,3);
 // engine removed: everything is cleaned up
-await be.st.area.set({aiEngine:''});await wait(100);assert.equal(hosts().length,0);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);assert.equal(chips().length,0);
+await be.st.area.set({aiEngine:''});await wait(100);assert.equal(hosts().length,0);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);
+
 
 // ---- popup ------------------------------------------------------------------
 async function popup({nano,perm=true,list}={}){

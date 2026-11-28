@@ -6,28 +6,49 @@
  const TEXT = '[data-testid="expandable-text-box"]';
  const dimAttr = 'data-superchrome-ai-dim';
  const MIN_LENGTH = 10, FLUSH_MS = 120, PER_REQUEST = 4;
- let enabled = false, style, toast, scheduled = false, flushing = false, blockedUntil = 0, io;
- const states = new WeakMap(), live = new Set(), queued = new Set(), authorCounts = new Map();
+ let enabled = false, style, toast, scheduled = false, flushing = false, blockedUntil = 0, io, openState = null;
+ const states = new WeakMap(), live = new Set(), queued = new Set(), authorCounts = new Map(), visible = new WeakSet();
 
+ const ICONS = {
+  ai: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+  ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  maybe: '<path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1 1-1.1 1.8"/><path d="M12 17v.2"/>',
+  short: '<path d="M7 12h10"/>',
+  scan: '<circle cx="12" cy="12" r="1.2"/>'
+ };
  const CSS = `
- :host{display:block;margin:2px 0 4px;font:12px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sc-text,#182238);--ink:#fff;--badge-bg:#fff1e6;--badge-text:#8a3b00;--maybe-bg:#eaeef5;--maybe-text:#33415c}
- :host([data-superchrome-theme=dark]){--ink:#142346;--badge-bg:#4a2a12;--badge-text:#ffd2a8;--maybe-bg:#34405a;--maybe-text:#e1e8f6}
- :host(.chip){display:inline-flex;margin:0 0 0 6px;vertical-align:middle}
- .row{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-height:22px}
- .badge,.chip-badge{display:inline-flex;align-items:center;font-weight:650;padding:1px 9px;border-radius:999px;background:var(--badge-bg);color:var(--badge-text);white-space:nowrap}
- .badge[hidden],.chip-badge[hidden]{display:none}
- .badge.maybe{background:var(--maybe-bg);color:var(--maybe-text)}
- .why{color:var(--sc-muted,#526078)}
- .seg{display:inline-flex;margin-left:auto;border:1px solid var(--sc-border,#bdc8da);border-radius:999px;overflow:hidden}
- button{font:inherit;font-size:11px;font-weight:600;line-height:1.5;padding:0 10px;cursor:pointer;color:var(--sc-muted,#526078);background:transparent;border:0;margin:0}
- button+button{border-left:1px solid var(--sc-border,#bdc8da)}
- button:hover{color:var(--sc-text,#182238);background:var(--sc-button,#edf1f8)}
- button[aria-pressed=true]{background:var(--sc-accent,#294cc7);color:var(--ink)}
- button:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:-2px}`;
+ :host{all:initial;position:absolute;left:0;top:0;width:0;height:0;z-index:3;pointer-events:none;font:12px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--sc-text,#182238);--ring:#fff;--ai-bg:#fff1e6;--ai-text:#8a3b00;--ai-edge:#e8a36b;--soft-bg:#eaeef5;--soft-text:#33415c;--soft-edge:#b4bfd3;--ink:#fff}
+ :host([data-superchrome-theme=dark]){--ring:#1c2940;--ai-bg:#4a2a12;--ai-text:#ffd2a8;--ai-edge:#b5702f;--soft-bg:#34405a;--soft-text:#e1e8f6;--soft-edge:#65748c;--ink:#142346}
+ [hidden]{display:none!important}
+ .rail{position:absolute;width:3px;border-radius:2px;background:var(--ai-edge)}
+ .badge{position:absolute;box-sizing:border-box;width:20px;height:20px;padding:0;margin:0;border-radius:50%;display:grid;place-items:center;pointer-events:auto;cursor:pointer;font:inherit;background:var(--soft-bg);color:var(--soft-text);border:0;box-shadow:0 0 0 2px var(--ring),0 0 0 3px var(--soft-edge)}
+ .badge svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+ .badge.ai{background:var(--ai-bg);color:var(--ai-text);box-shadow:0 0 0 2px var(--ring),0 0 0 3px var(--ai-edge)}
+ .badge.mine{box-shadow:0 0 0 2px var(--ring),0 0 0 4px var(--sc-accent,#294cc7)}
+ .badge.scan{opacity:.7}
+ .badge.scan svg{animation:pulse 1.1s ease-in-out infinite}
+ @keyframes pulse{50%{transform:scale(2.4)}}
+ @media(prefers-reduced-motion:reduce){.badge.scan svg{animation:none}}
+ .badge:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:3px}
+ .count{position:absolute;box-sizing:content-box;min-width:14px;height:14px;padding:0 3px;border-radius:10px;display:grid;place-items:center;background:var(--ai-text);color:var(--ai-bg);font-size:10px;font-weight:700;line-height:1;border:2px solid var(--ring);pointer-events:auto}
+ .pop{position:absolute;width:280px;box-sizing:border-box;padding:12px 14px;border-radius:14px;background:var(--sc-surface,#fff);color:var(--sc-text,#182238);border:1px solid var(--sc-border,#bdc8da);box-shadow:0 10px 30px -8px #18243a59;pointer-events:auto}
+ .pop h5{margin:0 0 2px;font-size:13px;font-weight:700;color:var(--sc-text,#182238)}
+ .pop h5.ai{color:var(--ai-text)}
+ .pop p{margin:0 0 8px;color:var(--sc-muted,#526078)}
+ .pop .who{padding-top:8px;border-top:1px solid var(--sc-border,#bdc8da)}
+ .seg{display:flex;border:1px solid var(--sc-border,#bdc8da);border-radius:10px;overflow:hidden;margin-top:4px}
+ .seg button{flex:1;font:inherit;font-size:12px;font-weight:650;padding:6px 0;margin:0;color:var(--sc-text,#182238);background:var(--sc-button,#edf1f8);border:0;cursor:pointer}
+ .seg button+button{border-left:1px solid var(--sc-border,#bdc8da)}
+ .seg button:hover{background:var(--sc-surface,#fff)}
+ .seg button[aria-pressed=true]{background:var(--sc-accent,#294cc7);color:var(--ink)}
+ .seg button:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:-2px}
+ .note{display:flex;align-items:center;gap:10px;max-width:340px;padding:10px 12px;border-radius:12px;background:var(--sc-surface,#fff);border:1px solid var(--sc-border,#bdc8da);box-shadow:0 4px 18px #0003;pointer-events:auto}
+ .note button{padding:3px 10px;border-radius:999px;font:inherit;font-size:11px;font-weight:600;color:var(--sc-text,#182238);background:var(--sc-button,#edf1f8);border:1px solid var(--sc-border,#bdc8da);cursor:pointer}`;
  const PAGE_CSS = `[${dimAttr}]{opacity:.55;transition:opacity .15s}[${dimAttr}]:hover,[${dimAttr}]:focus-within{opacity:1}`;
 
  const words = text => text.split(/\s+/).filter(Boolean).length;
  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+ const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
  function parse(el) {
   const id = el.getAttribute('componentkey').match(/,(\d+)\)$/)?.[1];
@@ -40,7 +61,8 @@
   const name = optionsLabel.match(/^View more options for (.+?)[’']s comment\.?$/)?.[1] || nameLink?.textContent.trim().split('\n')[0].trim() || '';
   let anchor = box.closest('p') || box;
   while (anchor.parentElement && anchor.parentElement.children.length === 1 && anchor.parentElement !== el) anchor = anchor.parentElement;
-  return { id, box, anchor, nameLink, slug: path ? (path[1] === 'company' ? 'company:' : '') + path[2] : '', name, text: (box.innerText || box.textContent || '').trim() };
+  // The first profile link is the avatar. The badge rides on its corner.
+  return { id, box, anchor, avatar: links[0] || null, slug: path ? (path[1] === 'company' ? 'company:' : '') + path[2] : '', name, text: (box.innerText || box.textContent || '').trim() };
  }
 
  function post(el) {
@@ -55,52 +77,84 @@
   const host = document.createElement('div');
   host.dataset.superchrome = 'linkedin-ai';
   const shadow = host.attachShadow({ mode: 'open' });
-  shadow.innerHTML = `<style>${CSS}</style><div class="row"><span class="badge" hidden></span><span class="why"></span><span class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false" title="Mark as written by AI. SuperChrome learns from this.">AI</button><button type="button" data-label="human" aria-pressed="false" title="Mark as written by a person. SuperChrome learns from this.">Not AI</button></span></div>`;
-  for (const button of shadow.querySelectorAll('button')) button.addEventListener('click', () => choose(el, button.dataset.label));
-  const chip = document.createElement('span');
-  chip.dataset.superchrome = 'linkedin-ai-chip';
-  chip.className = 'chip';
-  const chipShadow = chip.attachShadow({ mode: 'open' });
-  chipShadow.innerHTML = `<style>${CSS}</style><span class="chip-badge" role="status" hidden></span>`;
-  return { id: data.id, host, shadow, chip, chipShadow, data, verdict: null, pending: false };
+  shadow.innerHTML = `<style>${CSS}</style><div class="rail" hidden></div><button type="button" class="badge" aria-haspopup="dialog" aria-expanded="false"></button><span class="count" hidden></span><div class="pop" role="dialog" aria-label="SuperChrome reply scan" hidden><h5></h5><p class="why"></p><p class="who" hidden></p><div class="seg" role="group" aria-label="Is this reply written by AI?"><button type="button" data-label="ai" aria-pressed="false">AI</button><button type="button" data-label="human" aria-pressed="false">Not AI</button></div></div>`;
+  const state = { id: data.id, el, host, shadow, data, verdict: null, pending: false, failed: false, open: false };
+  shadow.querySelector('.badge').addEventListener('click', event => { event.stopPropagation(); toggle(state); });
+  for (const button of shadow.querySelectorAll('.seg button')) button.addEventListener('click', () => choose(el, button.dataset.label));
+  shadow.addEventListener('keydown', event => { if (event.key === 'Escape') { setOpen(state, false); shadow.querySelector('.badge').focus(); } });
+  return state;
  }
 
+ function setOpen(state, open) {
+  if (open && openState && openState !== state) setOpen(openState, false);
+  state.open = open;
+  openState = open ? state : (openState === state ? null : openState);
+  render(state);
+ }
+ const toggle = state => setOpen(state, !state.open);
+
  function place(state) {
-  const { host, chip, data } = state;
-  if (!host.isConnected || host.previousElementSibling !== data.anchor) data.anchor.after(host);
-  if (data.nameLink && (!chip.isConnected || chip.previousElementSibling !== data.nameLink)) data.nameLink.after(chip);
-  // Line the status up with the reply text, whatever indentation LinkedIn gives that wrapper.
-  const dx = data.box.getBoundingClientRect().left - host.getBoundingClientRect().left;
-  if (Math.abs(dx) > 1 && Math.abs(dx) < 80) host.style.marginLeft = `${(parseFloat(host.style.marginLeft) || 0) + dx}px`;
+  const { el, host, data } = state;
+  if (!host.isConnected || host.parentElement !== el) {
+   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+   el.append(host);
+  }
+  const avatar = data.avatar?.isConnected ? data.avatar.getBoundingClientRect() : null;
+  const placed = !!avatar && avatar.width > 0;
+  host.style.display = placed ? '' : 'none';
+  if (placed) {
+   const box = el.getBoundingClientRect(), text = data.box.getBoundingClientRect();
+   const x = avatar.left - box.left, y = avatar.top - box.top;
+   host.style.left = `${x}px`; host.style.top = `${y}px`;
+   const s = host.shadowRoot;
+   const badge = s.querySelector('.badge'), count = s.querySelector('.count'), pop = s.querySelector('.pop'), rail = s.querySelector('.rail');
+   badge.style.left = `${avatar.width - 15}px`; badge.style.top = `${avatar.height - 16}px`;
+   count.style.left = '-8px'; count.style.top = '-8px';
+   pop.style.left = '0px'; pop.style.top = `${avatar.height + 8}px`;
+   rail.style.left = '-11px'; rail.style.top = '0px'; rail.style.height = `${Math.max(avatar.height, text.bottom - avatar.top)}px`;
+  }
   globalThis.SuperChromeTheme?.apply(host);
-  globalThis.SuperChromeTheme?.apply(chip);
+ }
+
+ function describe(state) {
+  const { verdict, pending, failed, data } = state;
+  const mine = !!verdict?.user, flagged = !!verdict?.ai, unsure = !flagged && !!verdict?.maybe && !mine;
+  if (verdict) {
+   if (mine) return { kind: flagged ? 'ai' : 'ok', mine, title: flagged ? 'Marked as AI by you' : 'Marked as not AI by you', body: flagged ? 'You marked this reply as written by AI. SuperChrome learns from it.' : 'You marked this reply as written by a person. SuperChrome learns from it.' };
+   if (flagged) return { kind: 'ai', title: 'Likely AI', body: verdict.reason || 'This reads like AI-written text.' };
+   if (unsure) return { kind: 'maybe', title: 'Not sure', body: verdict.reason || 'Some signs of AI, but not enough to say.' };
+   return { kind: 'ok', title: 'Looks human', body: verdict.reason || 'No clear signs of AI-written text.' };
+  }
+  if (pending) return { kind: 'scan', title: 'Scanning…', body: 'Reading this reply. You can mark it yourself meanwhile.' };
+  if (failed) return { kind: 'short', title: 'Not scanned', body: 'Could not scan this reply. Check your AI engine in SuperChrome. You can still mark it yourself.' };
+  if (data.text.length < MIN_LENGTH || words(data.text) < 2) return { kind: 'short', title: 'Too short to judge', body: 'Too little text to tell. You can mark it yourself.' };
+  return { kind: 'scan', title: 'Waiting to scan', body: 'This reply is in the queue.' };
  }
 
  function render(state) {
-  const { shadow, chipShadow, data, verdict } = state;
-  const badge = shadow.querySelector('.badge'), why = shadow.querySelector('.why');
-  const flagged = !!verdict?.ai, unsure = !flagged && !!verdict?.maybe && !verdict?.user;
-  badge.hidden = !flagged && !unsure;
-  badge.classList.toggle('maybe', unsure);
-  if (flagged) setText(badge, verdict.user ? 'Marked as AI' : 'Likely AI');
-  if (unsure) setText(badge, 'Not sure');
-  let note = '';
-  if (verdict?.user && !flagged) note = 'Marked as not AI';
-  else if ((flagged && !verdict.user) || unsure) note = verdict.reason || '';
-  else if (verdict && !flagged) note = 'Looks human';
-  else if (state.pending) note = 'Scanning…';
-  else if (data.text.length < MIN_LENGTH || words(data.text) < 2) note = 'Too short to judge';
-  setText(why, note);
-  const label = verdict?.user ? (flagged ? 'ai' : 'human') : '';
-  for (const button of shadow.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.label === label));
+  const { shadow, data, verdict } = state;
+  const d = describe(state), flagged = d.kind === 'ai';
+  const badge = shadow.querySelector('.badge'), count = shadow.querySelector('.count'), pop = shadow.querySelector('.pop');
+  badge.className = ['badge', d.kind === 'ai' ? 'ai' : '', d.kind === 'scan' ? 'scan' : '', d.mine ? 'mine' : ''].filter(Boolean).join(' ');
+  if (badge.dataset.kind !== d.kind) { badge.innerHTML = icon(d.kind); badge.dataset.kind = d.kind; }
+  badge.setAttribute('aria-label', `${d.title}. Open details`);
+  badge.title = d.title;
+  badge.setAttribute('aria-expanded', String(state.open));
+  pop.hidden = !state.open;
+  state.host.style.zIndex = state.open ? '2147483000' : '';
+  const h5 = pop.querySelector('h5');
+  setText(h5, d.title); h5.className = flagged ? 'ai' : '';
+  setText(pop.querySelector('.why'), d.body);
+  const n = authorCounts.get(data.slug)?.ai || 0;
+  const who = pop.querySelector('.who');
+  who.hidden = !n;
+  if (n) setText(who, `${data.name || 'This person'}: ${n} repl${n === 1 ? 'y' : 'ies'} flagged as AI so far.`);
+  count.hidden = !n;
+  if (n) { setText(count, String(n)); count.title = `${n} repl${n === 1 ? 'y' : 'ies'} by ${data.name || 'this person'} flagged as AI`; }
+  shadow.querySelector('.rail').hidden = !flagged;
+  const label = verdict?.user ? (verdict.ai ? 'ai' : 'human') : '';
+  for (const button of shadow.querySelectorAll('.seg button')) button.setAttribute('aria-pressed', String(button.dataset.label === label));
   data.anchor.toggleAttribute(dimAttr, flagged);
-  const count = authorCounts.get(data.slug)?.ai || 0;
-  const chipBadge = chipShadow.querySelector('.chip-badge');
-  chipBadge.hidden = !count;
-  if (count) {
-   setText(chipBadge, `AI ×${count}`);
-   chipBadge.title = `You or SuperChrome flagged ${count} comment${count === 1 ? '' : 's'} by ${data.name || 'this person'} as AI-written.`;
-  }
  }
 
  function say(text) {
@@ -110,7 +164,7 @@
    toast.dataset.superchrome = 'linkedin-ai-notice';
    toast.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:2147483000';
    const shadow = toast.attachShadow({ mode: 'open' });
-   shadow.innerHTML = `<style>${CSS}.box{display:flex;align-items:center;gap:10px;max-width:340px;padding:10px 12px;border-radius:12px;background:var(--sc-surface,#fff);border:1px solid var(--sc-border,#bdc8da);box-shadow:0 4px 18px #0003;color:var(--sc-text,#182238);font-size:12px;line-height:1.45}</style><div class="box" role="status"><span></span><button type="button">Dismiss</button></div>`;
+   shadow.innerHTML = `<style>${CSS}:host{position:static;width:auto;height:auto}</style><div class="note" role="status"><span></span><button type="button">Dismiss</button></div>`;
    shadow.querySelector('button').addEventListener('click', () => say(''));
    document.documentElement.append(toast);
   }
@@ -128,22 +182,14 @@
   let state = states.get(el);
   if (!data) { if (state) forget(el); return; }
   if (state && state.id !== data.id) { forget(el); state = null; }
-  if (!state) {
-   state = build(el, data);
-   states.set(el, state);
-   live.add(el);
-   io.observe(el);
-  } else {
-   state.data = data;
-  }
-  place(state);
-  render(state);
+  if (!state) { state = build(el, data); states.set(el, state); live.add(el); io.observe(el); } else { state.data = data; }
+  place(state); render(state);
   return state;
  }
 
  function forget(el) {
   const state = states.get(el);
-  if (state) { state.host.remove(); state.chip.remove(); state.data.anchor.removeAttribute(dimAttr); }
+  if (state) { state.host.remove(); state.data.anchor.removeAttribute(dimAttr); if (openState === state) openState = null; }
   states.delete(el); live.delete(el); queued.delete(el);
   io?.unobserve(el);
  }
@@ -158,7 +204,6 @@
   }
   if (queued.size) setTimeout(flush, FLUSH_MS);
  }
- const visible = new WeakSet();
  const schedule = () => { if (!scheduled) { scheduled = true; setTimeout(scan, 80); } };
 
  async function flush() {
@@ -225,7 +270,10 @@
   schedule();
  }, { rootMargin: '300px' });
  new MutationObserver(() => { if (enabled) schedule(); }).observe(document, { childList: true, subtree: true });
- setInterval(() => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } if (enabled && toast) globalThis.SuperChromeTheme?.apply(toast); }, 1500);
+ // LinkedIn lays comments out lazily, so keep each badge glued to its avatar.
+ setInterval(() => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } if (enabled && toast) globalThis.SuperChromeTheme?.apply(toast); }, 1000);
+ addEventListener('resize', () => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } });
+ document.addEventListener('click', event => { if (openState && !event.composedPath().includes(openState.host)) setOpen(openState, false); }, true);
  chrome.storage.local.get({ aiEngine: '', aiScan: true }).then(apply).catch(() => {});
  chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !(changes.aiEngine || changes.aiScan)) return;
