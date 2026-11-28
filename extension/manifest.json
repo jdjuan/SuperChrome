@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.26.9",
+  "version": "3.27.0",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -14,6 +14,11 @@
   ],
   "host_permissions": [
     "https://cdn.syndication.twimg.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.openai.com/*",
+    "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -126,6 +131,17 @@
         "linkedin-notifications.js"
       ],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.linkedin.com/*",
+        "https://linkedin.com/*"
+      ],
+      "js": [
+        "theme.js",
+        "linkedin-ai.js"
+      ],
+      "run_at": "document_idle"
     },
     {
       "matches": [

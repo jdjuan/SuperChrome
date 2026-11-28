@@ -32,7 +32,7 @@ const d=w.document;
 const instagram=active(w,'instagram-tab');
 assert.ok(instagram.querySelector('#instagram-audio-enabled'));
 assert.equal(instagram.querySelector('#download, #inspect'),null);
-for(const tab of d.querySelectorAll('[role=tab]:not(#tools-tab)')){
+for(const tab of d.querySelectorAll('[role=tab]:not(#tools-tab):not(#replyscan-tab)')){
   const logo=tab.querySelector('img');
   assert.ok(logo && fs.existsSync(path.join(__dirname,'../extension',logo.getAttribute('src'))));
 }

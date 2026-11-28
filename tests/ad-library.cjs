@@ -1,4 +1,5 @@
 const {JSDOM}=require('jsdom'),fs=require('fs'),assert=require('node:assert/strict');
+const ago=n=>new Date(Date.now()-n*864e5).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});// keeps age-based fixtures valid as the calendar moves
 (async()=>{
 const dom=new JSDOM(`<body style="background:white"><article><div id="header"><div>Active Library ID: 123 Started running on Jan 1, 2026 </div><div>4 ads use this creative and text</div><button>See ad details</button></div><p>Sponsored creative stays visible</p></article><article><div id="low"><div>Active Library ID: 456 Started running on Jan 1, 2026 Low impression count Impressions: &lt;100</div><button>See ad details</button></div><p>Sponsored</p></article></body>`,{url:'https://www.facebook.com/ads/library/',runScripts:'outside-only'});
 const w=dom.window;let changed;w.matchMedia=()=>({matches:true});w.chrome={runtime:{sendMessage:async()=>({authorized:false})},storage:{local:{get:async x=>x,set:async()=>{}},onChanged:{addListener:f=>changed=f}}};
@@ -31,7 +32,7 @@ dom.window.close();console.log('PASS: days running/reuse, low impression cue, co
 
 (async()=>{
  const card=(id,text,media)=>`<div class="card"><div><span>Library ID: ${id} ${text}</span><button>See ad details</button></div><img src="a.jpg">${media||'<img src="b.jpg">'}</div>`;
- const d=new JSDOM(`<body style="background:white"><div>~4,000 results</div><div id="wrap"><div id="grid">${card(1,'Active Started running on Nov 1, 2026')}${card(2,'Active Started running on Jan 5, 2024','<video></video>')}${card(3,'Inactive Jul 11, 2024 - Feb 23, 2026','<img src="b.jpg"><img src="c.jpg">')}${card(4,'Active Started running on Jun 1, 2026 2 ads use this creative and text')}<div id="other">group</div></div></div></body>`,{url:'https://www.facebook.com/ads/library/',runScripts:'outside-only'});
+ const d=new JSDOM(`<body style="background:white"><div>~4,000 results</div><div id="wrap"><div id="grid">${card(1,'Active Started running on '+ago(27))}${card(2,'Active Started running on Jan 5, 2024','<video></video>')}${card(3,'Inactive Jul 11, 2024 - Feb 23, 2026','<img src="b.jpg"><img src="c.jpg">')}${card(4,'Active Started running on '+ago(169)+' 2 ads use this creative and text')}<div id="other">group</div></div></div></body>`,{url:'https://www.facebook.com/ads/library/',runScripts:'outside-only'});
  const w=d.window;let store={adLibrarySortOldest:true},changed;w.matchMedia=()=>({matches:false});
  w.chrome={runtime:{sendMessage:async()=>({authorized:false})},storage:{local:{get:async x=>({...x,...store}),set:async x=>{Object.assign(store,x);}},onChanged:{addListener:f=>changed=f}}};
  for(const f of ['theme.js','ad-library.js'])w.eval(fs.readFileSync('extension/'+f,'utf8'));
