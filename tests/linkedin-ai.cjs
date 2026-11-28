@@ -41,7 +41,7 @@ await assert.rejects(()=>P.complete('xai','k','m','s','u'),/Unknown/);
 // ---- background -------------------------------------------------------------
 async function backend(initial){
  const st=storage(initial);const listeners=[];const offscreen=[];let hasDoc=false,nanoReply='{"results":[]}',nanoState='available';
- const bctx={console,Date,Promise,LanguageModel:{availability:async()=>nanoState,create:async o=>{offscreen.push({created:true,o});return{prompt:async(u,opt)=>{offscreen.push({target:'offscreen',user:u,constraint:!!opt.responseConstraint});return nanoReply;},destroy(){}};}},importScripts:()=>{vm.runInContext(read('ai-core.js'),bctx);vm.runInContext(read('ai-providers.js'),bctx);},fetch:fetchMock,reply:'',
+ const bctx={console,Date,Promise,queueMicrotask,LanguageModel:{availability:async()=>nanoState,create:async o=>{offscreen.push({created:true,o});return{prompt:async(u,opt)=>{offscreen.push({target:'offscreen',user:u,constraint:!!opt.responseConstraint});return nanoReply;},destroy(){}};}},importScripts:()=>{vm.runInContext(read('ai-core.js'),bctx);vm.runInContext(read('ai-providers.js'),bctx);},fetch:fetchMock,reply:'',
   chrome:{storage:{local:st.area},runtime:{id:'me',onMessage:{addListener:f=>listeners.push(f)}}}};
  vm.createContext(bctx);bctx.importScripts();vm.runInContext(read('ai-background.js'),bctx);
  const send=m=>new Promise(res=>{const r=listeners[0](m,{id:'me'},res);assert.equal(r,true);});
@@ -85,6 +85,43 @@ r=await b.send({type:'ai:classify',post:'',items:[{id:'555',slug:'di',name:'Di',
  const gone=await backend({aiEngine:'nano'});gone.bctx.LanguageModel.availability=async()=>'downloadable';const e2=await gone.send({type:'ai:classify',post:'',items:[{id:'1',slug:'a',name:'A',text:'A comment that is long enough to be scanned.'}]});assert.equal(e2.error,'nano-downloadable');assert.match(e2.message,/download/);}
 // messages from other extensions/pages are ignored
 {const l=[];const x=await backend({});}
+
+// ---- self-updating guide + similar examples ---------------------------------
+{
+ const marks=[{t:'Great insights, thanks for sharing this with us all',l:1,o:0,q:1},{t:'We tried this at my last job and it failed badly',l:0,o:1,q:2},{t:'Pizza recipe with fresh basil and mozzarella',l:0,o:null,q:3},{t:'Thanks for sharing your amazing insights today',l:1,o:null,q:4}];
+ const picked=JSON.parse(JSON.stringify(S.pickExamples(marks,[{text:'Great insights and thanks for sharing'}],1)));
+ assert.deepEqual(picked.ai,['Great insights, thanks for sharing this with us all'],'closest AI mark, disagreement first');
+ assert.deepEqual(picked.human,['We tried this at my last job and it failed badly'],'a disagreement is picked over an unrelated human mark');
+ assert.equal(JSON.parse(JSON.stringify(S.pickExamples(marks,[{text:'x'}],3))).ai.length,2);
+ assert.equal(S.parseGuide('```json\n{"guide":"Short praise is human."}\n```'),'Short praise is human.');assert.equal(S.parseGuide('nope'),null);
+ assert.match(S.systemFor('Trust short praise.'),/outranks the general signs above:\nTrust short praise\./);assert.equal(S.systemFor(''),S.SYSTEM);
+ const g=await backend({aiEngine:'anthropic',aiKeys:{anthropic:'k'},aiModels:{anthropic:'claude-haiku-5-5'}});
+ // the detector answers for 5 replies, the user disagrees with some, the guide rewrites itself
+ R.reply=JSON.stringify({results:[{id:'c1',ai:true,confidence:90,reason:'Generic praise'},{id:'c2',ai:true,confidence:90,reason:'Generic praise'}]});
+ await g.send({type:'ai:classify',post:'',items:[{id:'g1',slug:'a',name:'A',text:'Great insights, thanks for sharing this with us!'},{id:'g2',slug:'b',name:'B',text:'Thanks so much for sharing such insights today!'}]});
+ await g.send({type:'ai:label',label:'human',id:'g1',slug:'a',name:'A',text:'Great insights, thanks for sharing this with us!'});
+ assert.equal(g.st.data.aiLabels[0].o,1,'remembers what the detector said, so a disagreement is known');assert.equal(g.st.data.aiLabels[0].r,'Generic praise');
+ R.reply='{"guide":"Warm one-line thanks from real people is human."}';
+ for(const i of[2,3,4,5])await g.send({type:'ai:label',label:i%2?'ai':'human',id:'g'+(10+i),slug:'p'+i,name:'P'+i,text:'Some marked reply number '+i+' for the guide'});
+ await g.bctx.SuperChromeAIBackground.idle();
+ assert.equal(g.st.data.aiProfile.t,'Warm one-line thanks from real people is human.','guide written after 5 marks');
+ const asked=JSON.parse(JSON.parse(calls.at(-1).opts.body).messages[0].content);assert.equal(asked.newMarks.length,5);assert.equal(asked.newMarks[0].modelSaid,'ai','disagreements go first');assert.equal(asked.newMarks[0].userSaid,'human');
+ assert.match(JSON.parse(calls.at(-1).opts.body).system,/style guide/);
+ assert.equal(g.st.data.aiProfile.done,g.st.data.aiProfile.next,'those marks are now used');
+ // the guide rides in the next scan, with the author-cleared hint and a few similar examples
+ R.reply=JSON.stringify({results:[{id:'c1',ai:false,confidence:10,reason:''}]});
+ await g.send({type:'ai:classify',post:'',items:[{id:'g20',slug:'a',name:'A',text:'Great insights, thanks for sharing again!'}]});
+ const body=JSON.parse(calls.at(-1).opts.body),scan=JSON.parse(body.messages[0].content);
+ assert.match(body.system,/Warm one-line thanks from real people is human\./);assert.equal(scan.comments[0].authorClearedBefore,1);assert.ok(scan.userVerdicts.markedHuman.some(x=>/Great insights/.test(x)));assert.ok(scan.userVerdicts.markedAI.length+scan.userVerdicts.markedHuman.length<=6);
+ // a few new marks do not trigger a rewrite, but "update now" does
+ await g.send({type:'ai:label',label:'ai',id:'g30',slug:'z',name:'Z',text:'One more reply to mark as AI here'});await g.bctx.SuperChromeAIBackground.idle();
+ assert.equal(JSON.parse(JSON.stringify(await g.send({type:'ai:distill',force:false}))).skipped,true);
+ R.reply='{"guide":"Warm thanks is human. Stock insights language is AI."}';
+ const forced=await g.send({type:'ai:distill',force:true});assert.equal(forced.guide,'Warm thanks is human. Stock insights language is AI.');assert.equal(g.st.data.aiProfile.t,forced.guide);
+ // a failed rewrite keeps the old guide
+ await g.send({type:'ai:label',label:'human',id:'g31',slug:'z',name:'Z',text:'Another reply that is marked by hand'});await g.bctx.SuperChromeAIBackground.idle();
+ R.reply='garbage';const failed=await g.send({type:'ai:distill',force:true});assert.ok(failed.error);assert.equal(g.st.data.aiProfile.t,'Warm thanks is human. Stock insights language is AI.');
+}
 
 // ---- content script on LinkedIn-shaped markup --------------------------------
 const comment=(id,name,slug,text)=>`<div componentkey="replaceableComment_urn:li:comment:(ugcPost:7,${id})"><div><div><a class="av" href="https://www.linkedin.com/in/${slug}/?miniProfile=1"><div><img alt=""></div></a><a href="https://www.linkedin.com/in/${slug}/"><span>${name}</span></a><button aria-label="View more options for ${name}’s comment."></button></div><div><div><p><span data-testid="expandable-text-box">${text}</span></p></div></div><div id="actions-${id}"><button aria-label="Reply">Reply</button></div></div></div>`;
@@ -154,6 +191,13 @@ state='unavailable';p=await popup({nano:LM});p.$('ai-engines').querySelector('[d
 p=await popup();await p.st.area.set({aiAuthors:{ana:{n:'Ana Lopez',ai:3,ok:0,c:{}},bo:{n:'Bo',ai:0,ok:2,c:{}}},aiLabels:[{i:'1',t:'x',l:1}]});await wait(30);
 assert.equal(p.$('ai-watch').children.length,1);assert.match(p.$('ai-watch').textContent,/Ana Lopez/);assert.match(p.$('ai-watch').textContent,/AI ×3/);assert.equal(p.$('ai-watch-count').textContent,'(1)');
 p.$('ai-reset').click();await wait(10);assert.ok(p.st.data.aiAuthors);p.$('ai-reset').click();await wait(30);assert.equal(p.st.data.aiAuthors,undefined);assert.equal(p.$('ai-watch-empty').hidden,false);
+
+// the learned guide: shown, editable, refreshable
+p=await popup();p.pw.chrome.runtime={sendMessage:async m=>{p.sent=m;return{guide:'x'};}};await p.st.area.set({aiProfile:{t:'Short praise is human.',next:3,done:2,n:2,u:1700000000000},aiLabels:[{i:'1',t:'a',l:1,q:1},{i:'2',t:'b',l:0,q:3}]});await wait(30);
+assert.equal(p.$('ai-guide').value,'Short praise is human.');assert.match(p.$('ai-learned-count').textContent,/2 marks/);assert.match(p.$('ai-guide-meta').textContent,/1 newer mark/);assert.equal(p.$('ai-guide-update').disabled,false);
+p.$('ai-guide').value='Short praise is human. Hashtag walls are AI.';p.$('ai-guide').dispatchEvent(new p.pw.Event('change'));await wait(30);assert.equal(p.st.data.aiProfile.t,'Short praise is human. Hashtag walls are AI.');assert.equal(p.st.data.aiProfile.done,2,'editing keeps progress');
+p.$('ai-guide-update').click();await wait(30);assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),{type:'ai:distill',force:true});
+p.$('ai-reset').click();await wait(10);p.$('ai-reset').click();await wait(30);assert.equal(p.st.data.aiProfile,undefined);assert.equal(p.$('ai-guide').value,'');
 
 // manifest: needs only an optional, user-approved reach to the three providers
 const m=JSON.parse(read('manifest.json'));assert.deepEqual(JSON.parse(JSON.stringify(m.optional_host_permissions)),['https://api.anthropic.com/*','https://api.openai.com/*','https://generativelanguage.googleapis.com/*']);assert.ok(!m.permissions.includes('offscreen'),'no new install-time permission');assert.ok(!m.host_permissions.some(h=>/anthropic|openai|googleapis/.test(h)));

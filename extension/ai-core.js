@@ -6,8 +6,8 @@ Signs of an AI comment: generic praise that could sit under any post ("Great ins
 Signs of a human comment: a concrete personal experience, a specific detail or name, a real disagreement, slang, typos, an uneven tone, a short natural reaction, or a reply that only makes sense for this exact post.
 Be conservative: only mark "ai": true when you are fairly sure. Very short comments are usually human. Never judge by language, accent or grammar alone, because many people write in a second language.
 Comments may be in any language. Always write the "reason" in English, at most 12 words.
-Each comment may carry "authorFlaggedBefore", how many earlier comments from that person the user marked as AI. Treat it as a mild hint only.
-The user's own earlier verdicts are given as examples. Follow their taste.
+Each comment may carry "authorFlaggedBefore" (earlier comments from that person the model or the user marked as AI) and "authorClearedBefore" (earlier comments the user marked as written by a person). Treat both as mild hints only.
+A few of the user's own earlier verdicts, chosen for being similar, are given as examples. Follow their taste.
 Reply with JSON only, in exactly this shape: {"results":[{"id":"c1","ai":true,"confidence":85,"reason":"Generic praise that fits any post"}]}. Include every comment id once. "confidence" is 0 to 100 and says how sure you are about your "ai" answer.`;
 
  const SCHEMA = {
@@ -40,7 +40,8 @@ Reply with JSON only, in exactly this shape: {"results":[{"id":"c1","ai":true,"c
     id: item.id,
     author: clip(item.author, 60),
     text: clip(item.text, maxText),
-    ...(item.prior ? { authorFlaggedBefore: item.prior } : {})
+    ...(item.prior ? { authorFlaggedBefore: item.prior } : {}),
+    ...(item.cleared ? { authorClearedBefore: item.cleared } : {})
    }))
   };
   return JSON.stringify(payload);
@@ -66,6 +67,45 @@ Reply with JSON only, in exactly this shape: {"results":[{"id":"c1","ai":true,"c
   return out;
  }
 
+ // The learned guide: a short, self-updating description of how THIS user judges replies.
+ const GUIDE_SYSTEM = `You maintain a short style guide that tells an AI-comment detector how one particular user judges LinkedIn replies.
+You get JSON: "currentGuide" (may be empty) and "newMarks", the replies the user just marked. Each has "text", "userSaid" ("ai" or "human"), "modelSaid" (what the detector answered, or null) and "modelReason". Marks where the user disagreed with the detector are the most informative.
+Rewrite the guide. Rules:
+- At most 900 characters, in short plain lines. Concrete patterns only: phrases, structure, length, tone, language, kinds of replies, kinds of people.
+- Keep rules that still hold, merge duplicates, drop rules the newer marks contradict.
+- Do not make a rule from a single odd mark unless it is clearly general. Do not copy whole replies into the guide.
+- If nothing general can be learned, return currentGuide unchanged.
+Reply with JSON only: {"guide":"..."}.`;
+ const GUIDE_SCHEMA = { type: 'object', properties: { guide: { type: 'string' } }, required: ['guide'] };
+ const systemFor = guide => guide ? `${SYSTEM}\nThis user's own taste, learned from their AI and Not AI marks. It outranks the general signs above:\n${clip(guide, 1100)}` : SYSTEM;
+ function buildDistillPrompt({ guide = '', marks = [] } = {}) {
+  return JSON.stringify({ currentGuide: clip(guide, 1100), newMarks: marks.map(m => ({ text: clip(m.t, 300), userSaid: m.l ? 'ai' : 'human', modelSaid: m.o == null ? null : (m.o ? 'ai' : 'human'), modelReason: clip(m.r || '', 100) })) });
+ }
+ function parseGuide(text) {
+  const raw = String(text || ''), start = raw.indexOf('{'), end = raw.lastIndexOf('}');
+  for (const candidate of [raw, start >= 0 && end > start ? raw.slice(start, end + 1) : '']) {
+   try { const data = JSON.parse(candidate); if (typeof data?.guide === 'string') return data.guide.replace(/\n{3,}/g, '\n\n').trim().slice(0, 1100); } catch { /* try the next shape */ }
+  }
+  return null;
+ }
+ const tokens = text => new Set(String(text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2));
+ function similarity(a, b) {
+  if (!a.size || !b.size) return 0;
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared++;
+  return shared / (a.size + b.size - shared);
+ }
+ // A few of the user's marks: the ones most like the replies being scanned, disagreements first.
+ function pickExamples(marks, items, per) {
+  const targets = items.map(item => tokens(item.text));
+  const scored = marks.map(m => {
+   const own = tokens(m.t);
+   return { m, score: Math.max(0, ...targets.map(t => similarity(own, t))) + (m.o != null && m.o !== m.l ? 0.2 : 0) + (m.q || 0) * 1e-6 };
+  }).sort((a, b) => b.score - a.score);
+  const take = label => scored.filter(x => x.m.l === label).slice(0, per).map(x => x.m.t);
+  return { ai: take(1), human: take(0) };
+ }
+
  // Newest models sort last by id in every provider's naming. Pick the cheap tier.
  const PREFERENCES = {
   anthropic: [/haiku/],
@@ -87,5 +127,5 @@ Reply with JSON only, in exactly this shape: {"results":[{"id":"c1","ai":true,"c
   gemini: { name: 'Google Gemini', origin: 'https://generativelanguage.googleapis.com/*', hint: 'A Flash model is plenty for this.' }
  };
 
- globalThis.SuperChromeAI = { SYSTEM, SCHEMA, PROVIDERS, buildPrompt, parse, pickDefaultModel, clip };
+ globalThis.SuperChromeAI = { SYSTEM, SCHEMA, GUIDE_SYSTEM, GUIDE_SCHEMA, PROVIDERS, buildPrompt, parse, systemFor, buildDistillPrompt, parseGuide, pickExamples, pickDefaultModel, clip };
 })();

@@ -4,6 +4,7 @@
  const scan = $('ai-scan'), status = $('ai-status'), nanoBox = $('ai-nano'), nanoText = $('ai-nano-text'), nanoDownload = $('ai-nano-download'), nanoProgress = $('ai-nano-progress');
  const keyBox = $('ai-key-box'), keyLabel = $('ai-key-label'), keyInput = $('ai-key'), keySave = $('ai-key-save'), modelRow = $('ai-model-row'), model = $('ai-model'), modelHint = $('ai-model-hint'), keyRemove = $('ai-key-remove');
  const engines = [...document.querySelectorAll('#ai-engines [data-engine]')];
+ const guide = $('ai-guide'), guideUpdate = $('ai-guide-update'), guideMeta = $('ai-guide-meta'), learnedCount = $('ai-learned-count');
  const watch = $('ai-watch'), watchCount = $('ai-watch-count'), watchEmpty = $('ai-watch-empty'), exportButton = $('ai-export'), reset = $('ai-reset');
  let settings = { aiEngine: '', aiKeys: {}, aiModels: {}, aiScan: true }, viewing = '';
  const say = text => { status.textContent = text || ''; };
@@ -136,6 +137,29 @@
   finally { scan.disabled = false; }
  });
 
+ // ---- The learned guide ---------------------------------------------------------
+ async function learned() {
+  const { aiProfile = {}, aiLabels = [] } = await chrome.storage.local.get({ aiProfile: {}, aiLabels: [] });
+  if (document.activeElement !== guide) guide.value = aiProfile.t || '';
+  learnedCount.textContent = aiLabels.length ? `(${aiLabels.length} marks)` : '';
+  const waiting = aiLabels.filter(l => l.q > (aiProfile.done || 0)).length;
+  guideMeta.textContent = aiProfile.u ? `Updated ${new Date(aiProfile.u).toLocaleString()}. ${waiting ? waiting + ' newer mark' + (waiting === 1 ? '' : 's') + ' not used yet.' : 'Up to date.'}` : (waiting ? `${waiting} mark${waiting === 1 ? '' : 's'} so far. It writes the guide after a few more.` : '');
+  guideUpdate.disabled = !waiting;
+ }
+ guide.addEventListener('change', async () => {
+  const { aiProfile = {} } = await chrome.storage.local.get({ aiProfile: {} });
+  await chrome.storage.local.set({ aiProfile: { next: 0, done: 0, n: 0, ...aiProfile, t: guide.value.trim().slice(0, 1100), u: Date.now() } });
+  say('Guide saved. Your edits are used from the next scan.');
+ });
+ guideUpdate.addEventListener('click', async () => {
+  guideUpdate.disabled = true; say('Updating the guide…');
+  try {
+   const reply = await chrome.runtime.sendMessage({ type: 'ai:distill', force: true });
+   say(reply?.error ? (reply.message || 'Could not update the guide.') : 'Guide updated.');
+  } catch (error) { say('Could not update the guide: ' + (error?.message || 'unknown error')); }
+  await learned();
+ });
+
  // ---- People flagged and what it learned ---------------------------------------
  async function people() {
   const { aiAuthors = {} } = await chrome.storage.local.get({ aiAuthors: {} });
@@ -152,23 +176,23 @@
   watchEmpty.hidden = rows.length > 0;
  }
  exportButton.addEventListener('click', async () => {
-  const data = await chrome.storage.local.get({ aiAuthors: {}, aiLabels: [] });
+  const data = await chrome.storage.local.get({ aiAuthors: {}, aiLabels: [], aiProfile: {} });
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify({ authors: data.aiAuthors, labels: data.aiLabels }, null, 2)], { type: 'application/json' }));
+  link.href = URL.createObjectURL(new Blob([JSON.stringify({ guide: data.aiProfile.t || '', authors: data.aiAuthors, labels: data.aiLabels }, null, 2)], { type: 'application/json' }));
   link.download = 'superchrome-reply-scanner.json';
   document.body.append(link); link.click(); link.remove();
  });
  reset.addEventListener('click', async () => {
   if (reset.dataset.confirm !== 'true') { reset.dataset.confirm = 'true'; reset.textContent = 'Click again to erase everything it learned'; setTimeout(() => { reset.dataset.confirm = ''; reset.textContent = 'Reset what it learned'; }, 5000); return; }
-  await chrome.storage.local.remove(['aiAuthors', 'aiLabels', 'aiVerdicts']);
-  reset.dataset.confirm = ''; reset.textContent = 'Reset what it learned'; say('Cleared your flagged people and the replies it learned from.'); await people();
+  await chrome.storage.local.remove(['aiAuthors', 'aiLabels', 'aiVerdicts', 'aiProfile']);
+  reset.dataset.confirm = ''; reset.textContent = 'Reset what it learned'; say('Cleared your flagged people, your marks and the learned guide.'); await people(); await learned();
  });
- chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.aiAuthors) people(); });
+ chrome.storage.onChanged.addListener((changes, area) => { if (area !== 'local') return; if (changes.aiAuthors) people(); if (changes.aiProfile || changes.aiLabels) learned(); });
 
  (async () => {
   settings = { ...settings, ...(await chrome.storage.local.get({ aiEngine: '', aiKeys: {}, aiModels: {}, aiScan: true })) };
   scan.checked = settings.aiScan !== false; scan.disabled = false;
-  await people();
+  await people(); await learned();
   paint();
   if (settings.aiEngine) await choose(settings.aiEngine);
  })().catch(() => { say('Could not read your settings. Reopen SuperChrome to retry.'); });
