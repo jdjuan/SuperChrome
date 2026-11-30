@@ -173,6 +173,36 @@ hosts()[1].remove();await wait(1300);assert.equal(hosts().length,3);
 // engine removed: everything is cleaned up
 await be.st.area.set({aiEngine:''});await wait(100);assert.equal(hosts().length,0);assert.equal(doc.querySelectorAll('[data-superchrome-ai-dim]').length,0);
 
+// Own replies are excluded by account identity, even when another author has the same name.
+{
+ const photo = size => `https://media.licdn.com/dms/image/v2/profile-123/profile-displayphoto-shrink_${size}/0/example`;
+ const mine = comment('4','Alex Lee','alex-me','This is a reply from my own account.').replace('<img alt="">', `<img alt="" src="${photo(400)}">`);
+ const other = comment('5','Alex Lee','alex-other','This reply is from someone with the same name.');
+ const ownLabel = comment('6','Alex Lee','alex-me','LinkedIn identifies this reply as my own.').replace('Alex Lee’s comment','your comment');
+ const d = new JSDOM(`<nav><button aria-expanded="false" aria-controls="account-menu"><img src="${photo(100)}">Me</button></nav><section>${mine}${other}${ownLabel}</section>`,
+  {url:'https://www.linkedin.com/feed/update/urn:li:activity:7/',runScripts:'outside-only'}).window;
+ const sent = [];
+ d.IntersectionObserver = class {observe(){} unobserve(){}};
+ d.chrome = {storage:{local:{get:async () => ({aiEngine:'anthropic'})},onChanged:{addListener(){}}},runtime:{sendMessage:async m => {
+  sent.push(...m.items.map(item => item.id));
+  return {verdicts:Object.fromEntries(m.items.map(item => [item.id,{ai:true}]))};
+ }}};
+ d.eval(read('linkedin-ai.js'));
+ const rows = d.document.querySelectorAll('[componentkey]');
+ await wait(400);
+ assert.deepEqual(sent,['5']);
+ assert.equal(rows[0].querySelector('[data-superchrome="linkedin-ai"], [data-superchrome-ai-dim]'),null);
+ assert.ok(rows[1].querySelector('[data-superchrome-ai-dim]'));
+ assert.equal(rows[2].querySelector('[data-superchrome="linkedin-ai"]'),null);
+
+ // When the account profile link arrives during a rerender, it also identifies replies without photos.
+ d.document.body.insertAdjacentHTML('afterbegin','<div id="account-menu"><a href="/in/Alex-Me/?trk=nav">View profile</a></div>');
+ rows[0].insertAdjacentHTML('afterend', comment('7','Alex Lee','alex-me','An older reply with no photo available.'));
+ await wait(400);
+ assert.deepEqual(sent,['5']);
+ assert.equal(d.document.querySelector('[componentkey$=",7)"]').querySelector('[data-superchrome="linkedin-ai"]'),null);
+ d.close();
+}
 
 // ---- popup ------------------------------------------------------------------
 async function popup({nano,perm=true,list}={}){

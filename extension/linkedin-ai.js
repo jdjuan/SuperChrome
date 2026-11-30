@@ -4,6 +4,7 @@
  // Anchors are LinkedIn's stable test ids and component keys, never its generated class names.
  const COMMENT = '[componentkey^="replaceableComment_urn:li:comment:"]';
  const TEXT = '[data-testid="expandable-text-box"]';
+ const ACCOUNT = '.global-nav__me, button[aria-label="Me"], button[aria-expanded], button[aria-haspopup]';
  const dimAttr = 'data-superchrome-ai-dim';
  const MIN_LENGTH = 10, FLUSH_MS = 120, PER_REQUEST = 4;
  let enabled = false, style, toast, scheduled = false, flushing = false, blockedUntil = 0, io, openState = null;
@@ -52,12 +53,46 @@
 
  const words = text => text.split(/\s+/).filter(Boolean).length;
  const setText = (node, text) => { if (node.textContent !== text) node.textContent = text; };
- 
+
+ function profileSlug(href) {
+  if (!href) return '';
+  const url = new URL(href, location.href);
+  if (!['linkedin.com', 'www.linkedin.com'].includes(url.hostname)) return '';
+  return url.pathname.match(/^\/in\/([^/]+)/i)?.[1].toLowerCase() || '';
+ }
+
+ function profilePhoto(img) {
+  const source = img?.currentSrc || img?.src;
+  if (!source) return '';
+  const url = new URL(source, location.href);
+  if (!url.hostname.endsWith('.licdn.com')) return '';
+  // LinkedIn serves the same photo at different sizes in the nav and thread.
+  return url.pathname.match(/\/dms\/image\/(?:v2\/)?([^/]+)\/profile-displayphoto-/)?.[1] || '';
+ }
+
+ function account() {
+  const control = [...document.querySelectorAll(ACCOUNT)].find(el => !el.closest(COMMENT) &&
+   (el.matches('.global-nav__me, [aria-label="Me"]') || el.textContent.trim() === 'Me'));
+  const avatar = control?.querySelector('img');
+  const menu = document.getElementById(control?.getAttribute('aria-controls')) || control;
+  const link = [...(menu?.querySelectorAll('a[href]') || [])].find(a => profileSlug(a.href) &&
+   (a.matches('.global-nav__view-profile-link') || /^(view( my)? profile)$/i.test(a.textContent.trim())));
+  return { slug: profileSlug(link?.href), photo: profilePhoto(avatar) };
+ }
+
+ function isOwn(data, viewer) {
+  if (data.own) return true;
+  const slug = profileSlug(data.avatar?.href);
+  if (viewer.slug && slug) return viewer.slug === slug;
+  return !!viewer.photo && viewer.photo === profilePhoto(data.avatar?.querySelector('img'));
+ }
+
  function parse(el) {
   const id = el.getAttribute('componentkey').match(/,(\d+)\)$/)?.[1];
   const box = el.querySelector(TEXT);
   if (!id || !box) return null;
-  const links = [...el.querySelectorAll('a[href]')].filter(a => /^\/(in|company)\/[^/]+/.test(new URL(a.href, location.href).pathname));
+  const links = [...el.querySelectorAll('a[href]')].filter(a => a.closest(COMMENT) === el && !box.contains(a) &&
+   /^\/(in|company)\/[^/]+/.test(new URL(a.href, location.href).pathname));
   const nameLink = links.find(a => a.textContent.trim() && !a.querySelector('img,svg'));
   const path = links[0] && new URL(links[0].href, location.href).pathname.match(/^\/(in|company)\/([^/]+)/);
   const optionsLabel = el.querySelector('button[aria-label^="View more options for"]')?.getAttribute('aria-label') || '';
@@ -65,7 +100,8 @@
   let anchor = box.closest('p') || box;
   while (anchor.parentElement && anchor.parentElement.children.length === 1 && anchor.parentElement !== el) anchor = anchor.parentElement;
   // The first profile link is the avatar. The badge rides on its corner.
-  return { id, box, anchor, avatar: links[0] || null, slug: path ? (path[1] === 'company' ? 'company:' : '') + path[2] : '', name, text: (box.innerText || box.textContent || '').trim() };
+  const own = /^View more options for your comment\.?$/i.test(optionsLabel);
+  return { id, box, anchor, avatar: links[0] || null, slug: path ? (path[1] === 'company' ? 'company:' : '') + path[2] : '', name, own, text: (box.innerText || box.textContent || '').trim() };
  }
 
  function post(el) {
@@ -190,10 +226,10 @@
   catch { return { error: 'internal', message: 'SuperChrome was reloaded. Refresh this page.' }; }
  }
 
- function adopt(el) {
+ function adopt(el, viewer) {
   const data = parse(el);
   let state = states.get(el);
-  if (!data) { if (state) forget(el); return; }
+  if (!data || isOwn(data, viewer)) { if (state) forget(el); return; }
   if (state && state.id !== data.id) { forget(el); state = null; }
   if (!state) { state = build(el, data); states.set(el, state); live.add(el); io.observe(el); } else { state.data = data; }
   place(state); render(state);
@@ -210,9 +246,10 @@
  function scan() {
   scheduled = false;
   if (!enabled || !document.documentElement) return;
+  const viewer = account();
   for (const el of live) if (!el.isConnected) forget(el);
   for (const el of document.querySelectorAll(COMMENT)) {
-   const state = adopt(el);
+   const state = adopt(el, viewer);
    if (state && !state.verdict && !state.pending && !state.failed && state.data.text.length >= MIN_LENGTH && words(state.data.text) >= 2) { state.pending = true; render(state); queued.add(el); }
   }
   if (queued.size) setTimeout(flush, FLUSH_MS);
@@ -229,11 +266,15 @@
    const groups = new Map();
    for (const el of batch) { const key = post(el); (groups.get(key) || groups.set(key, []).get(key)).push(el); }
    for (const [context, els] of groups) {
-    const reply = await send({ type: 'ai:classify', post: context, items: els.map(el => { const { id, slug, name, text } = states.get(el).data; return { id, slug, name, text }; }) });
+    if (!enabled) break;
+    const viewer = account();
+    const active = els.filter(el => el.isConnected && states.get(el)).map(el => adopt(el, viewer)).filter(s => s && !s.verdict);
+    if (!active.length) continue;
+    const reply = await send({ type: 'ai:classify', post: context, items: active.map(({ data: { id, slug, name, text } }) => ({ id, slug, name, text })) });
     for (const [slug, counts] of Object.entries(reply?.authors || {})) authorCounts.set(slug, counts);
-    for (const el of els) {
-     const s = states.get(el);
-     if (!s) continue;
+    const currentViewer = account();
+    for (const s of active) {
+     if (states.get(s.el) !== s || adopt(s.el, currentViewer) !== s) continue;
      s.pending = false;
      const v = reply?.verdicts?.[s.id];
      if (v) s.verdict = v; else if (reply?.error) s.failed = true;
@@ -282,7 +323,9 @@
   for (const entry of entries) { if (entry.isIntersecting) visible.add(entry.target); else visible.delete(entry.target); }
   schedule();
  }, { rootMargin: '300px' });
- new MutationObserver(() => { if (enabled) schedule(); }).observe(document, { childList: true, subtree: true });
+ new MutationObserver(() => { if (enabled) schedule(); }).observe(document, {
+  childList: true, subtree: true, attributes: true, attributeFilter: ['aria-label', 'aria-controls', 'href', 'src', 'srcset']
+ });
  // LinkedIn lays comments out lazily, so keep each badge glued to its avatar.
  setInterval(() => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } if (enabled && toast) globalThis.SuperChromeTheme?.apply(toast); }, 1000);
  addEventListener('resize', () => { if (enabled) for (const el of live) { const s = states.get(el); if (s) place(s); } });
