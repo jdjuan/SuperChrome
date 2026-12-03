@@ -10,7 +10,10 @@
     try { await chrome.storage.local.set({xRevealUntil:Date.now()+minutes*60000}); }
     catch { const status=message?.shadowRoot.querySelector('[role="status"]');if(status)setText(status,'Could not start the timer. Try again.'); }
   }
+  // X has shipped two Home layouts: the legacy one (data-testid="primaryColumn",
+  // section[role="region"]) and the 2026 Tailwind one (main > div > section[aria-labelledby]).
   const selector = `html[${attribute}] [data-testid="primaryColumn"] :is([data-testid="tweet"], section[role="region"]):not([role="dialog"], [role="dialog"] *)`;
+  const homeColumn = () => document.querySelector('[data-testid="primaryColumn"]') || document.querySelector('main > div:has(> header)') || document.querySelector('main > div');
   function update() {
     if (!document.documentElement) return;
     lastUrl = location.href;
@@ -35,15 +38,16 @@
     if (!style?.isConnected) {
       style = document.createElement('style');
       style.dataset.superchrome = 'x-focus';
-      style.textContent = `${selector}, html[${attribute}] [data-testid="primaryColumn"] [${contentAttribute}] { display: none !important; }`;
+      style.textContent = `${selector}, html[${attribute}] [${contentAttribute}] { display: none !important; }`;
       document.documentElement.append(style);
     }
     if (!active) { message?.remove(); return; }
-    const main = document.querySelector('[data-testid="primaryColumn"]');
+    const legacy = document.querySelector('[data-testid="primaryColumn"]');
+    const main = legacy || homeColumn();
     if (!main) return;
     // Scope hiding to the Home timeline regions, never the primary column,
     // navigation, composer, direct-message drawer or modal post previews.
-    for (const region of main.querySelectorAll('section[role="region"]')) {
+    for (const region of main.querySelectorAll('section[role="region"], section[aria-labelledby]')) {
       if (!region.closest('[role="dialog"]') && !region.querySelector('[role="dialog"], [contenteditable="true"]')) region.setAttribute(contentAttribute,'');
     }
     if (!message) {
@@ -52,7 +56,7 @@
       message.setAttribute('aria-label','X focus');
       const shadow = message.attachShadow({mode:'open'});
       shadow.innerHTML = `<style>
-        :host{display:block!important;box-sizing:border-box!important;width:100%!important;}
+        :host{display:block!important;box-sizing:border-box!important;}
         .canvas{box-sizing:border-box;min-height:72vh;display:grid;place-content:center;padding:64px 28px;text-align:center;color:#ececf2;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
         .mark{width:36px;height:3px;background:linear-gradient(90deg,#bba5f5,#f1af9c);border-radius:9px;margin:0 auto 32px;}
         h1{font-size:clamp(34px,4vw,64px);font-weight:650;line-height:1.06;letter-spacing:-.055em;margin:0;}
@@ -64,7 +68,20 @@
       shadow.querySelectorAll('[data-minutes]').forEach(button=>{button.onclick=()=>reveal(Number(button.dataset.minutes));});
     }
     setText(message.shadowRoot.querySelector('h1'),revealUntil>0 && revealUntil<=Date.now() ? 'Time’s up. X will survive.' : 'You have better things to do.');
-    if (message.parentElement !== main) main.append(message);
+    const place = {position:'absolute','z-index':'1',top:'',left:'',width:''};
+    if (legacy) {
+      for (const key in place) message.style.removeProperty(key);
+      if (message.parentElement !== main) main.append(message);
+    } else {
+      // The 2026 layout re-renders its column with React, which crashes or reorders
+      // around foreign nodes, so float the message over the hidden timeline instead.
+      const anchor = main.querySelector(`[${contentAttribute}]`)?.parentElement || main;
+      const column = main.getBoundingClientRect(), top = anchor === main ? column.top : anchor.getBoundingClientRect().top;
+      Object.assign(place, {top:`${Math.round(top + scrollY)}px`, left:`${Math.round(column.left + scrollX)}px`, width:`${Math.round(column.width)}px`});
+      // Set only placement; SuperChromeTheme keeps its color variables on the same element.
+      for (const [key, value] of Object.entries(place)) if (message.style.getPropertyValue(key) !== value) message.style.setProperty(key, value, 'important');
+      if (message.parentElement !== document.documentElement) document.documentElement.append(message);
+    }
     globalThis.SuperChromeTheme?.apply(message);
   }
   chrome.storage.local.get({xFocus:true,xRevealUntil:0}).then(settings=>{enabled=settings.xFocus!==false;revealUntil=Number(settings.xRevealUntil)||0;update();}).catch(()=>{});
@@ -74,5 +91,6 @@
   window.addEventListener('popstate',update);
   document.addEventListener('visibilitychange',update);
   window.addEventListener('focus',update);
+  window.addEventListener('resize',update);
   setInterval(update,500);
 })();
