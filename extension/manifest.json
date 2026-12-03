@@ -1,16 +1,18 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.29.2",
+  "version": "3.32.0",
   "minimum_chrome_version": "119",
-  "description": "Video downloads, Instagram and Facebook video stats, popup protection, and remembered click-to-hide elements.",
+  "description": "Video downloads, Instagram and Facebook video stats, Google Meet call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
     "storage",
     "webNavigation",
     "activeTab",
     "nativeMessaging",
     "scripting",
-    "downloads"
+    "downloads",
+    "notifications",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://cdn.syndication.twimg.com/*"
@@ -18,6 +20,7 @@
   "optional_host_permissions": [
     "https://api.anthropic.com/*",
     "https://api.openai.com/*",
+    "https://ai-gateway.vercel.sh/*",
     "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
@@ -140,6 +143,16 @@
       "js": [
         "theme.js",
         "linkedin-ai.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "theme.js",
+        "meet-recorder.js"
       ],
       "run_at": "document_idle"
     },

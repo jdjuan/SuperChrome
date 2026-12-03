@@ -1,7 +1,7 @@
 (() => {
  // Labs: features still in development. Hidden for everyone until the owner unlocks them.
- // Unlock or lock: click the version text in the footer five times within three seconds.
- const items = [...document.querySelectorAll('[data-labs]')], status = document.getElementById('update-status');
+ // Unlock or lock: click the SuperChrome name in the header five times within three seconds.
+ const items = [...document.querySelectorAll('[data-labs]')], status = document.getElementById('brand-name');
  let taps = [];
  async function paint() {
   const s = await chrome.storage.local.get({ labsEnabled: null, aiEngine: '' });
@@ -18,9 +18,9 @@
   taps = [];
   const { labsEnabled } = await chrome.storage.local.get({ labsEnabled: false });
   await chrome.storage.local.set({ labsEnabled: labsEnabled !== true });
-  const on = await paint(), before = status.textContent;
+  const on = await paint(), before = status.innerHTML;
   status.textContent = on ? 'Labs unlocked' : 'Labs hidden';
-  setTimeout(() => { if (status.textContent === (on ? 'Labs unlocked' : 'Labs hidden')) status.textContent = before; }, 2500);
+  setTimeout(() => { if (status.textContent === (on ? 'Labs unlocked' : 'Labs hidden')) status.innerHTML = before; }, 2500);
  });
  paint().catch(() => {});
 })();

@@ -1,0 +1,141 @@
+(() => {
+ const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText;
+ const list = document.getElementById('list'), none = document.getElementById('none'), detail = document.getElementById('detail');
+ const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.filter(c => c != null)); return node; };
+ const when = call => new Date(call.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+ const length = call => call.endedAt ? T.clock(call.endedAt - call.startedAt) : '';
+ const send = message => chrome.runtime.sendMessage(message);
+ let calls = [], selected = location.hash.slice(1), editing = '';
+
+ function save(blob, name) {
+  const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+ }
+ const fileName = call => (new Date(call.startedAt).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + (call.title || 'Google Meet call')).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+
+ function pillFor(call) {
+  if (call.status === 'recording') return el('span', { className: 'badge rec', textContent: 'Recording' });
+  if (call.status === 'transcribing') return el('span', { className: 'badge', textContent: `Transcribing ${call.live?.percent ?? 0}%` });
+  if (call.status === 'error') return el('span', { className: 'badge error', textContent: 'Needs attention' });
+  return call.seen ? null : el('span', { className: 'badge new', textContent: 'New' });
+ }
+
+ function renderList() {
+  list.textContent = '';
+  none.hidden = calls.length > 0;
+  for (const call of calls) {
+   const button = el('button', { type: 'button' }, el('strong', {}, call.title || 'Google Meet call', pillFor(call)), el('small', { textContent: [when(call), length(call)].filter(Boolean).join(' · ') }));
+   if (call.id === selected) button.setAttribute('aria-current', 'true');
+   button.addEventListener('click', () => { selected = call.id; history.replaceState(null, '', '#' + call.id); paint(true); });
+   list.append(el('li', {}, button));
+  }
+ }
+
+ // Each speaker keeps a color; "You" is always the first color.
+ function speakerOrder(call) {
+  const order = [...new Set((call.turns || []).map(t => t.speaker))];
+  return order.sort((a, b) => (T.nameOf(call, b) === 'You') - (T.nameOf(call, a) === 'You'));
+ }
+
+ function speakerChips(call) {
+  const order = speakerOrder(call);
+  if (!order.length) return null;
+  const box = el('div', { className: 'speakers' }, el('span', { className: 'hint', textContent: call.final ? 'Speakers. Click a name to rename it.' : 'Names per speaker come when the call ends.' }));
+  order.forEach((speaker, i) => {
+   const name = T.nameOf(call, speaker);
+   if (editing === speaker) {
+    const input = el('input', { value: call.names?.[speaker] || name, 'aria-label': 'Speaker name', maxLength: 60 });
+    const done = async () => { editing = ''; await send({ type: 'callRename', callId: call.id, speaker, name: input.value }); refresh(true); };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') done(); if (e.key === 'Escape') { editing = ''; paint(true); } });
+    input.addEventListener('blur', done);
+    box.append(el('span', { className: 'chip c' + (i % 6) }, input));
+    setTimeout(() => { input.focus(); input.select(); });
+   } else {
+    const chip = el('button', { className: 'chip c' + (i % 6), type: 'button', textContent: name, disabled: !call.final, title: call.final ? 'Rename' : '' });
+    chip.addEventListener('click', () => { editing = speaker; paint(true); });
+    box.append(chip);
+   }
+  });
+  return box;
+ }
+
+ async function renderDetail() {
+  const call = calls.find(c => c.id === selected);
+  detail.textContent = '';
+  if (!call) { detail.append(el('p', { className: 'empty', textContent: calls.length ? 'Pick a call to read its transcript.' : '' })); return; }
+  if ((call.status === 'ready' || call.status === 'error') && !call.seen) send({ type: 'callsSeen' });
+  const turns = call.turns || [];
+  const download = el('button', { className: 'action primary', type: 'button', textContent: 'Download transcript (.txt)', disabled: !turns.length });
+  download.addEventListener('click', () => save(new Blob([T.toText(call)], { type: 'text/plain;charset=utf-8' }), fileName(call) + '.txt'));
+  const copy = el('button', { className: 'action', type: 'button', textContent: 'Copy transcript', disabled: !turns.length });
+  copy.addEventListener('click', async () => { await navigator.clipboard.writeText(T.toText(call)); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy transcript'; }, 1500); });
+  const retry = call.status === 'error' ? el('button', { className: 'action', type: 'button', textContent: 'Try again' }) : null;
+  retry?.addEventListener('click', async () => { retry.disabled = true; await send({ type: 'callRetry', callId: call.id }); refresh(true); });
+  const remove = el('button', { className: 'action', type: 'button', textContent: 'Delete call' });
+  remove.addEventListener('click', async () => {
+   if (remove.dataset.confirm !== 'true') { remove.dataset.confirm = 'true'; remove.textContent = 'Delete transcript and audio for good'; return; }
+   await send({ type: 'callDelete', callId: call.id }); selected = ''; history.replaceState(null, '', '#'); refresh(true);
+  });
+  detail.append(el('h2', { textContent: call.title || 'Google Meet call' }), el('span', { className: 'meta', textContent: [when(call), length(call)].filter(Boolean).join(' · ') }));
+
+  // Where it stands, in one line (and a bar while transcribing).
+  if (call.status !== 'ready') {
+   const state = el('div', { className: 'state ' + call.status });
+   if (call.status === 'recording') state.append(el('strong', { textContent: 'Recording now' }), el('p', { textContent: 'Every 5 minutes the text below grows. The final transcript, with each speaker told apart, is made when the call ends.' }));
+   if (call.status === 'transcribing') {
+    const fill = el('i'); fill.style.width = (call.live?.percent ?? 0) + '%';
+    state.append(el('strong', { textContent: `Transcribing · ${call.live?.percent ?? 0}%` }), el('div', { className: 'track' }, fill), el('p', { textContent: call.live?.etaMs > 4000 ? `About ${Math.max(1, Math.round(call.live.etaMs / 10000) * 10)} seconds left.` : 'Almost done…' }));
+   }
+   if (call.status === 'error') state.append(el('strong', { textContent: 'Needs attention' }), el('p', { textContent: (call.error || 'Part of the call could not be transcribed.') + (turns.length ? ' Below is what was transcribed during the call.' : '') }));
+   detail.append(state);
+  }
+  detail.append(el('div', { className: 'actions' }, download, copy, retry, remove), speakerChips(call));
+
+  const order = speakerOrder(call);
+  for (const [i, turn] of turns.entries()) {
+   const gap = i ? T.gapBefore(turns, i) : 0;
+   if (gap) detail.append(el('div', { className: 'gap', textContent: T.gapLabel(gap) }));
+   detail.append(el('div', { className: 'turn' }, el('time', { textContent: T.clock(turn.t) }), el('b', { className: 'c' + (order.indexOf(turn.speaker) % 6), textContent: T.nameOf(call, turn.speaker) }), el('p', { textContent: turn.text })));
+  }
+  if (!turns.length && call.status === 'ready') detail.append(el('p', { className: 'empty', textContent: 'No speech was found in this recording.' }));
+
+  // Audio is kept: one recording per session of the call, to listen back or download.
+  const sessions = (await S.parts(call.id)).filter(p => p.track === 'full');
+  if (!sessions.length || call.status === 'recording') return;
+  const audio = el('details', {}, el('summary', { textContent: 'Audio' }));
+  for (const session of sessions) {
+   const play = el('button', { className: 'action', type: 'button', textContent: sessions.length > 1 ? `Load audio from ${T.clock(session.startMs)}` : 'Load audio' });
+   play.addEventListener('click', async () => {
+    const blob = await S.audio(call.id, 'full', session.seg);
+    if (!blob) { play.textContent = 'No audio'; return; }
+    const keep = el('button', { className: 'action', type: 'button', textContent: 'Download audio' });
+    keep.addEventListener('click', () => save(blob, `${fileName(call)}${sessions.length > 1 ? ' ' + T.clock(session.startMs).replace(/:/g, '-') : ''}.webm`));
+    play.replaceWith(el('audio', { controls: true, src: URL.createObjectURL(blob) }), keep);
+   });
+   audio.append(el('div', { className: 'part' }, play));
+  }
+  detail.append(audio);
+ }
+
+ let painted = '';
+ async function paint(force) {
+  const call = calls.find(c => c.id === selected);
+  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final])) + selected + editing;
+  if (!force && signature === painted) return;
+  painted = signature;
+  renderList(); await renderDetail();
+  void call;
+ }
+ async function refresh(force) {
+  if (editing && !force) return; // don't redraw under the cursor while renaming
+  const reply = await send({ type: 'callsList' });
+  calls = reply?.calls || [];
+  if (!selected && calls[0]) selected = calls[0].id;
+  await paint(force);
+ }
+ addEventListener('hashchange', () => { selected = location.hash.slice(1); refresh(true); });
+ chrome.runtime.onMessage.addListener(message => { if (message?.type === 'meetProgress') refresh(); });
+ refresh(true);
+ setInterval(() => { if (calls.some(c => c.status === 'recording' || c.status === 'transcribing')) refresh(); }, 2000);
+})();

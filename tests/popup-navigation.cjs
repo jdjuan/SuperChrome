@@ -50,12 +50,10 @@ for(const id of ['instagram','youtube','x']){
 assert.equal(d.querySelector('#tools-app #download-panel, #tools-app #url'),null);
 assert.ok(d.querySelector('#tools-app #guard-panel #enabled'));
 assert.ok(d.querySelector('#guard-panel #site'),'current-site switch lives inside the popup blocker card');
-const info=instagram.querySelector('summary[aria-label="About Auto-unmute videos"]');
-assert.equal(info.parentElement.open,false);
-info.click();
-assert.equal(info.parentElement.open,true);
-assert.match(info.parentElement.textContent,/manually mute|mute the current video/);
-
+const tile=instagram.querySelector('#instagram-audio-enabled').closest('.tile');
+assert.match(tile.querySelector('.d').textContent,/mute the current one/,'every switch shows its explanation on the tile');
+w.eval(read('popup-ui.js'));const audio=tile.querySelector('input');audio.disabled=false;const was=audio.checked;tile.querySelector('.d').click();
+assert.equal(audio.checked,!was,'clicking anywhere on a tile flips its switch');
 d.getElementById('instagram-tab').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
 assert.equal(w.document.activeElement.id,'youtube-tab');
 const youtube=active(w,'youtube-tab');
@@ -70,4 +68,4 @@ d.getElementById('tools-tab').dispatchEvent(new w.KeyboardEvent('keydown',{key:'
 active(w,'instagram-tab');
 const ids=[...d.querySelectorAll('[id]')].map(element=>element.id);
 assert.equal(new Set(ids).size,ids.length);
-console.log('PASS: app routing, keyboard navigation, contextual controls, inline help and shared tool state.');
+console.log('PASS: app routing, keyboard navigation, contextual controls, tile explanations and shared tool state.');

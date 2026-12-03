@@ -49,6 +49,7 @@
   function appFor(url) {
     const host = new URL(url).hostname;
     if (host === 'mail.google.com') return 'gmail';
+    if (host === 'meet.google.com') return 'meet';
     if (/(^|\.)(x\.com|twitter\.com)$/.test(host)) return 'x';
     if (host === 'youtu.be') return 'youtube';
     return host.match(/(?:^|\.)(instagram|youtube|linkedin|facebook|netflix)\.com$/)?.[1] || 'tools';
@@ -57,6 +58,7 @@
   select(document.getElementById('tools-tab'));
   chrome.tabs.query({active:true, currentWindow:true}, ([tab]) => {
     try { currentApp = appFor(tab?.url); } catch {}
+    if (currentApp !== 'tools') document.getElementById(currentApp + '-app')?.setAttribute('data-here', '');
     select(chosen ? tabs.find(tab => tab.getAttribute('aria-selected') === 'true') : document.getElementById(currentApp + '-tab'));
   });
 })();

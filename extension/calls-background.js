@@ -1,0 +1,291 @@
+importScripts('calls-store.js', 'calls-transcribe.js');
+(() => {
+ // Google Meet call recorder, background side. meet-recorder.js sends 30-second audio pieces of the
+ // call (your microphone and everyone else mixed) in two recordings:
+ //  - "part": restarts every 5 minutes. Each part is transcribed during the call, for progress and as a backup.
+ //  - "full": one continuous recording per session. When the call ends it is transcribed in one request,
+ //    which keeps the speakers consistent from start to end (diarization). That becomes the transcript.
+ // Transcription: Vercel AI Gateway with ElevenLabs Scribe v2, called straight from this browser.
+ const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText;
+ const GATEWAY = 'https://ai-gateway.vercel.sh/v4/ai/transcription-model', MODEL = 'elevenlabs/scribe-v2';
+ const MIN_VOICE_MS = 1500; // a part with less speech than this is silence and is never sent
+ const STALE_MS = 3 * 60 * 1000; // no audio for this long while "recording" means the tab went away
+ const RESUME_MS = 30 * 60 * 1000; // rejoining the same meeting within this time continues the same call
+ const SKIP_MS = 12 * 60 * 60 * 1000; // a meeting you chose not to record stays skipped this long
+
+ // Two queues per call: one for incoming audio and call-row changes, one for the slow uploads,
+ // so a long upload never holds up the audio that keeps arriving during the call.
+ const chains = { data: new Map(), work: new Map() };
+ function serial(kind, callId, work) {
+  const map = chains[kind], next = (map.get(callId) || Promise.resolve()).then(work, work);
+  map.set(callId, next.catch(() => {}));
+  return next;
+ }
+ const updateCall = (callId, change) => serial('data', callId, async () => {
+  const call = await S.get('calls', callId);
+  if (!call) return null;
+  const updated = { ...call, ...change(call) };
+  await S.put('calls', updated);
+  announce(updated);
+  return updated;
+ });
+
+ function bytes(base64) {
+  const raw = atob(base64), out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+ }
+ async function base64(blob) {
+  const data = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+  return btoa(text);
+ }
+ const settings = () => chrome.storage.local.get({ meetRecord: false, meetLanguage: '', aiKeys: {} });
+
+ async function transcribe(blob, key, language) {
+  let response;
+  try {
+   response = await fetch(GATEWAY, {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json', 'ai-gateway-protocol-version': '0.0.1', 'ai-gateway-auth-method': 'api-key', 'ai-transcription-model-specification-version': '4', 'ai-model-id': MODEL },
+    body: JSON.stringify({ audio: await base64(blob), mediaType: blob.type || 'audio/webm', providerOptions: { elevenlabs: { diarize: true, ...(language && { languageCode: language }) } } })
+   });
+  } catch { const e = new Error('Could not reach Vercel AI Gateway. Check your internet connection.'); e.code = 'network'; throw e; }
+  if (response.ok) return response.json();
+  let detail = '';
+  try { detail = (await response.json())?.error?.message || ''; } catch { /* no body */ }
+  const status = response.status;
+  const e = new Error(status === 401 || status === 403 ? 'Vercel AI Gateway rejected the API key. Paste it again in SuperChrome, Google Meet.'
+   : status === 402 || status === 429 ? `Vercel AI Gateway says the key is out of credit, over its budget or rate limited. ${detail}`.trim()
+   : detail || `Vercel AI Gateway answered ${status}.`);
+  e.code = status === 401 || status === 403 ? 'auth' : status === 402 || status === 429 ? 'rate' : 'provider';
+  throw e;
+ }
+
+ // ---- progress: the toolbar badge, the Meet tab and the popup all show the same state ----------------
+ function progressOf(call) {
+  if (call.status === 'recording') return { phase: 'recording' };
+  if (call.status === 'transcribing') {
+   const p = call.progress || {};
+   const elapsed = Date.now() - (p.finalStartedAt || Date.now()), eta = p.etaMs || 30000;
+   // Parts are quick; the final diarized pass is most of the wait, so the bar follows its expected time.
+   const percent = p.finalStartedAt ? Math.min(95, Math.round(20 + 75 * elapsed / eta)) : Math.min(20, Math.round(20 * (p.partsDone || 0) / Math.max(1, p.partsTotal || 1)));
+   return { phase: 'transcribing', percent, etaMs: p.finalStartedAt ? Math.max(0, eta - elapsed) : eta };
+  }
+  return { phase: call.status, percent: 100 };
+ }
+ async function badge() {
+  try {
+   const calls = await S.listCalls();
+   // Kept small so the logo stays visible: a red dot while recording, the percentage while transcribing,
+   // "!" when a transcript needs attention. Nothing once it is ready (the popup and Meet tab say so).
+   const recording = calls.find(c => c.status === 'recording'), working = calls.find(c => c.status === 'transcribing'), failed = calls.find(c => c.status === 'error' && !c.seen);
+   const [text, color] = recording ? ['●', '#d93025'] : working ? [progressOf(working).percent + '%', '#254fd1'] : failed ? ['!', '#b62e45'] : ['', '#254fd1'];
+   await chrome.action.setBadgeBackgroundColor({ color });
+   await chrome.action.setBadgeText({ text });
+  } catch { /* the badge is a convenience */ }
+ }
+ function announce(call) {
+  badge();
+  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: call.title, error: call.error || '', ...progressOf(call) };
+  if (call.tabId != null) chrome.tabs.sendMessage(call.tabId, message)?.catch?.(() => {}); // the Meet tab may be gone
+  chrome.runtime.sendMessage(message)?.catch?.(() => {}); // an open popup or Calls page
+ }
+ // While transcribing, keep the percentage moving.
+ setInterval(async () => { for (const call of await S.listCalls()) if (call.status === 'transcribing') announce(call); }, 2000);
+
+ async function notify(call) {
+  try {
+   await chrome.notifications.create('call:' + call.id, {
+    type: 'basic', iconUrl: 'icons/128.png', requireInteraction: true,
+    title: call.status === 'ready' ? 'Transcript ready' : 'Transcript needs attention',
+    message: (call.title || 'Google Meet call') + (call.status === 'ready' ? '\nClick to read it.' : '\n' + (call.error || 'Part of the call could not be transcribed.'))
+   });
+  } catch { /* macOS may block Chrome notifications; the badge, popup and Meet tab still show it */ }
+ }
+
+ // ---- transcription ------------------------------------------------------------------------------
+ // One run per call at a time. A request while it runs (a new part, a sweep) makes it run once more after.
+ const running = new Map(), again = new Set();
+ function process(callId) {
+  if (running.has(callId)) { again.add(callId); return running.get(callId); }
+  const run = work(callId).finally(() => { running.delete(callId); if (again.delete(callId)) process(callId); });
+  running.set(callId, run);
+  return run;
+ }
+ function work(callId) {
+  return serial('work', callId, async () => {
+   let call = await S.get('calls', callId);
+   if (!call) return;
+   const { aiKeys, meetLanguage } = await settings();
+   const key = aiKeys.gateway;
+   let blocked = '';
+   // 1. 5-minute parts, during and after the call.
+   for (const part of (await S.parts(callId)).filter(p => p.track === 'part')) {
+    if (!part.done || part.status !== 'pending' || blocked) continue;
+    if ((part.voicedMs || 0) < MIN_VOICE_MS) { await S.put('parts', { ...part, status: 'silent', lines: [] }); continue; }
+    if (!key) { blocked = 'Add your Vercel AI Gateway API key in SuperChrome, Google Meet.'; continue; }
+    try {
+     const result = await transcribe(await S.audio(callId, 'part', part.seg), key, meetLanguage);
+     await S.put('parts', { ...(await S.get('parts', part.key)), status: 'done', error: '', lines: T.linesFrom(result, part.startMs, `p${part.seg}:`) });
+    } catch (error) {
+     await S.put('parts', { ...part, status: 'error', error: error.message });
+     if (error.code === 'auth' || error.code === 'rate') blocked = error.message;
+    }
+   }
+   call = await S.get('calls', callId);
+   if (!call) return;
+   const parts = (await S.parts(callId)).filter(p => p.track === 'part');
+   const partLines = parts.flatMap(p => p.lines || []);
+   // Before the final pass, speakers are only "You" or "Other speaker" (each part numbers its speakers on its own).
+   const partNames = () => { const names = T.nameSpeakers(partLines, call.micSeconds); for (const id in names) if (names[id] !== 'You') names[id] = 'Other speaker'; return names; };
+   if (call.status === 'recording') {
+    await updateCall(callId, c => c.status === 'recording' ? { turns: T.merge(partLines), defaultNames: partNames(), final: false } : {});
+    return;
+   }
+   if (call.status !== 'transcribing') return;
+   const doneParts = parts.filter(p => p.status !== 'pending').length;
+   await updateCall(callId, c => ({ progress: { ...(c.progress || {}), partsDone: doneParts, partsTotal: parts.length } }));
+   // 2. The whole call in one diarized request per session, for consistent speakers.
+   const sessions = (await S.parts(callId)).filter(p => p.track === 'full').sort((a, b) => a.seg - b.seg);
+   let finalLines = [], finalError = blocked;
+   if (!key) finalError = 'Add your Vercel AI Gateway API key in SuperChrome, Google Meet.';
+   else if (!finalError && sessions.some(s => (s.voicedMs || 0) >= MIN_VOICE_MS)) {
+    const durationMs = (call.endedAt || Date.now()) - call.startedAt;
+    await updateCall(callId, c => ({ progress: { ...(c.progress || {}), finalStartedAt: Date.now(), etaMs: Math.max(8000, durationMs / 80) } }));
+    for (const session of sessions) {
+     if ((session.voicedMs || 0) < MIN_VOICE_MS) continue;
+     try {
+      const result = await transcribe(await S.audio(callId, 'full', session.seg), key, meetLanguage);
+      finalLines.push(...T.linesFrom(result, session.startMs, `s${session.seg}:`));
+     } catch (error) { finalError = error.message; finalLines = []; break; }
+    }
+   }
+   call = await S.get('calls', callId);
+   if (!call || call.status !== 'transcribing') return;
+   const final = !finalError && finalLines.length > 0;
+   const lines = final ? finalLines : partLines;
+   const failedParts = parts.filter(p => p.status === 'error').length;
+   const status = final || (!finalError && !failedParts) ? 'ready' : 'error';
+   const updated = await updateCall(callId, () => ({
+    status, final, turns: T.merge(lines), defaultNames: final ? T.nameSpeakers(finalLines, call.micSeconds) : partNames(),
+    error: status === 'error' ? (finalError || 'Part of the call could not be transcribed.') : '', failedParts: final ? 0 : failedParts, seen: false, progress: null
+   }));
+   if (updated) await notify(updated);
+  });
+ }
+
+ async function end(callId) {
+  const ended = await serial('data', callId, async () => {
+   const call = await S.get('calls', callId);
+   if (!call || call.status !== 'recording') return false;
+   for (const part of await S.parts(callId)) if (!part.done) await S.put('parts', { ...part, done: true });
+   const updated = { ...call, status: 'transcribing', endedAt: call.lastAudioAt || Date.now(), progress: { partsDone: 0, partsTotal: 0 } };
+   await S.put('calls', updated);
+   announce(updated);
+   return true;
+  });
+  if (ended) await process(callId);
+ }
+
+ // A call still marked recording but with no audio for a while lost its tab (closed, crashed or reloaded).
+ async function sweep() {
+  for (const call of await S.listCalls()) {
+   if (call.status === 'recording' && Date.now() - (call.lastAudioAt || call.startedAt) > STALE_MS) await end(call.id);
+   else if (call.status === 'transcribing') process(call.id);
+  }
+ }
+
+ async function piece(message) {
+  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds } = message;
+  if (!['part', 'full'].includes(track) || !Number.isInteger(seg) || !Number.isInteger(n)) return;
+  const stored = await serial('data', callId, async () => {
+   const call = await S.get('calls', callId);
+   if (!call) return false;
+   await S.put('pieces', { key: S.pieceKey(callId, track, seg, n), callId, track, seg, n, mime, blob: new Blob([bytes(data)], { type: mime || 'audio/webm' }) });
+   const key = S.partKey(callId, track, seg), part = (await S.get('parts', key)) || { key, callId, track, seg, startMs: Number(startMs) || 0, voicedMs: 0, status: 'pending', done: false };
+   await S.put('parts', { ...part, voicedMs: part.voicedMs + (Number(voicedMs) || 0), done: part.done || !!final });
+   const mic = Array.isArray(micSeconds) ? micSeconds.filter(Number.isInteger) : [];
+   await S.put('calls', { ...call, lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds });
+   return true;
+  });
+  if (stored && final && track === 'part') process(callId);
+ }
+
+ const handlers = {
+  async meetStart(message, sender) {
+   const { meetRecord, meetSkipped = {}, aiKeys = {} } = await chrome.storage.local.get({ meetRecord: false, meetSkipped: {}, aiKeys: {} });
+   if (!meetRecord || !aiKeys.gateway) return { ok: false };
+   const code = String(message.code || '');
+   if (code && Date.now() - (meetSkipped[code] || 0) < SKIP_MS) return { ok: false, skipped: true };
+   // Rejoining the same meeting soon after (browser closed by mistake, page reloaded, dropped connection)
+   // continues the same call: new audio is added after the old and one transcript covers both.
+   const previous = code && (await S.listCalls()).find(c => c.code === code && Date.now() - (c.lastAudioAt || c.startedAt) < RESUME_MS);
+   if (previous) {
+    const all = await S.parts(previous.id);
+    const seg = Math.max(-1, ...all.filter(p => p.track === 'part').map(p => p.seg)) + 1;
+    const session = Math.max(-1, ...all.filter(p => p.track === 'full').map(p => p.seg)) + 1;
+    end(previous.id).catch(() => {}); // closes off parts that never got their last piece; queued before the update below
+    const resumed = await updateCall(previous.id, () => ({ status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1 }));
+    if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true };
+   }
+   sweep().catch(() => {});
+   const call = { id: crypto.randomUUID(), title: String(message.title || '').slice(0, 200), code, tabId: sender.tab?.id, startedAt: Date.now(), status: 'recording', micSeconds: [] };
+   await S.put('calls', call);
+   announce(call);
+   return { ok: true, callId: call.id, seg: 0, session: 0, offsetMs: 0 };
+  },
+  // "Stop" or "Don't record this call" holds for that meeting for a while, even after a reload.
+  async meetSkip(message) {
+   const code = String(message.code || '');
+   if (!code) return { ok: false };
+   const { meetSkipped = {} } = await chrome.storage.local.get({ meetSkipped: {} });
+   for (const [key, at] of Object.entries(meetSkipped)) if (Date.now() - at > SKIP_MS) delete meetSkipped[key];
+   await chrome.storage.local.set({ meetSkipped: { ...meetSkipped, [code]: Date.now() } });
+   return { ok: true };
+  },
+  async meetPiece(message) { await piece(message); return { ok: true }; },
+  async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
+  async meetDiscard(message) { await S.removeCall(message.callId); badge(); return { ok: true }; },
+  async openCall(message) { await chrome.tabs.create({ url: chrome.runtime.getURL('calls.html' + (message.callId ? '#' + message.callId : '')) }); return { ok: true }; },
+  async callsList() { await sweep(); return { ok: true, calls: (await S.listCalls()).map(c => ({ ...c, live: progressOf(c) })) }; },
+  async callsSeen() {
+   for (const call of await S.listCalls()) if ((call.status === 'ready' || call.status === 'error') && !call.seen) await updateCall(call.id, () => ({ seen: true }));
+   badge();
+   return { ok: true };
+  },
+  async callRename(message) {
+   const name = String(message.name || '').trim().slice(0, 60);
+   await updateCall(message.callId, c => { const names = { ...(c.names || {}) }; if (name) names[message.speaker] = name; else delete names[message.speaker]; return { names }; });
+   return { ok: true };
+  },
+  async callRetry(message) {
+   const call = await S.get('calls', message.callId);
+   if (!call || call.status === 'recording') return { ok: false };
+   for (const part of await S.parts(call.id)) if (part.track === 'part' && (part.status === 'error' || message.all)) await S.put('parts', { ...part, status: 'pending', error: '' });
+   await updateCall(call.id, () => ({ status: 'transcribing', error: '', progress: { partsDone: 0, partsTotal: 0 } }));
+   process(call.id);
+   return { ok: true };
+  },
+  async callDelete(message) { await S.removeCall(message.callId); badge(); return { ok: true }; }
+ };
+
+ chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const handler = handlers[message?.type];
+  if (!handler || (message.type.startsWith('meet') && !sender.tab)) return;
+  handler(message, sender).then(respond, error => respond({ ok: false, error: error.message }));
+  return true;
+ });
+ chrome.tabs.onRemoved.addListener(async tabId => {
+  for (const call of await S.listCalls()) if (call.status === 'recording' && call.tabId === tabId) await end(call.id);
+ });
+ chrome.notifications?.onClicked.addListener(id => {
+  if (!id.startsWith('call:')) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL('calls.html#' + id.slice(5)) });
+  chrome.notifications.clear(id);
+ });
+ chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
+ badge();
+ globalThis.SuperChromeCallsBackground = { handlers, process, end, sweep, progressOf };
+})();

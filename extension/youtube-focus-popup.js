@@ -8,12 +8,11 @@
   const controls = [enabled,mode,...Object.values(choices)];
   let settings = defaults, ready = false, saving = false;
   function render() {
+    // Chips show what is hidden. "Simple" means all three, so every chip shows as on.
     enabled.checked = settings.enabled !== false;mode.value = settings.mode === 'custom' ? 'custom' : 'simple';
-    custom.hidden = mode.value !== 'custom';
     document.querySelector('#youtube-focus-options').hidden = !enabled.checked;
-    document.querySelector('#youtube-simple-summary').hidden = mode.value === 'custom';
     for (const button of buttons) {button.setAttribute('aria-pressed',String(button.dataset.youtubeMode === mode.value));button.disabled = !ready || saving;}
-    for (const [key,input] of Object.entries(choices)) input.checked = settings[key] !== false;
+    for (const [key,input] of Object.entries(choices)) input.checked = mode.value === 'simple' || settings[key] !== false;
     for (const input of controls) input.disabled = !ready || saving;
   }
   chrome.storage.onChanged.addListener((changes,area) => {
@@ -25,7 +24,8 @@
   }).catch(() => {status.textContent = 'Could not read YouTube settings. Reopen SuperChrome to retry.';});
   for (const input of controls) input.addEventListener('change',async () => {
     const previous = settings;
-    settings = {enabled:enabled.checked,mode:mode.value,...Object.fromEntries(Object.entries(choices).map(([key,choice]) => [key,choice.checked]))};
+    const picked = Object.fromEntries(Object.entries(choices).map(([key,choice]) => [key,choice.checked]));
+    settings = {enabled:enabled.checked,mode:Object.values(picked).every(Boolean) ? 'simple' : 'custom',...picked};
     saving = true;render();
     try {await chrome.storage.local.set({youtubeFocus:settings});status.textContent = '';}
     catch {settings = previous;status.textContent = 'Could not save. Try again.';}

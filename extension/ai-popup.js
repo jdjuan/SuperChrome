@@ -141,7 +141,7 @@
  async function learned() {
   const { aiProfile = {}, aiLabels = [] } = await chrome.storage.local.get({ aiProfile: {}, aiLabels: [] });
   if (document.activeElement !== guide) guide.value = aiProfile.t || '';
-  learnedCount.textContent = aiLabels.length ? `(${aiLabels.length} marks)` : '';
+  learnedCount.textContent = String(aiLabels.length);
   const waiting = aiLabels.filter(l => l.q > (aiProfile.done || 0)).length;
   guideMeta.textContent = aiProfile.u ? `Updated ${new Date(aiProfile.u).toLocaleString()}. ${waiting ? waiting + ' newer mark' + (waiting === 1 ? '' : 's') + ' not used yet.' : 'Up to date.'}` : (waiting ? `${waiting} mark${waiting === 1 ? '' : 's'} so far. It writes the guide after a few more.` : '');
   guideUpdate.disabled = !waiting;
@@ -172,7 +172,7 @@
    count.textContent = `AI ×${author.ai}`;
    li.append(link, count); watch.append(li);
   }
-  watchCount.textContent = rows.length ? `(${rows.length})` : '';
+  watchCount.textContent = String(rows.length);
   watchEmpty.hidden = rows.length > 0;
  }
  exportButton.addEventListener('click', async () => {

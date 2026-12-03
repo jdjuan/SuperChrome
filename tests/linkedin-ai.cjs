@@ -229,12 +229,12 @@ p.$('ai-nano-download').click();await wait(60);assert.equal(p.st.data.aiEngine,'
 state='unavailable';p=await popup({nano:LM});p.$('ai-engines').querySelector('[data-engine=nano]').click();await wait(30);assert.match(p.$('ai-nano-text').textContent,/cannot run/);assert.equal(p.$('ai-nano-download').hidden,true);
 // flagged people list and reset
 p=await popup();await p.st.area.set({aiAuthors:{ana:{n:'Ana Lopez',ai:3,ok:0,c:{}},bo:{n:'Bo',ai:0,ok:2,c:{}}},aiLabels:[{i:'1',t:'x',l:1}]});await wait(30);
-assert.equal(p.$('ai-watch').children.length,1);assert.match(p.$('ai-watch').textContent,/Ana Lopez/);assert.match(p.$('ai-watch').textContent,/AI ×3/);assert.equal(p.$('ai-watch-count').textContent,'(1)');
+assert.equal(p.$('ai-watch').children.length,1);assert.match(p.$('ai-watch').textContent,/Ana Lopez/);assert.match(p.$('ai-watch').textContent,/AI ×3/);assert.equal(p.$('ai-watch-count').textContent,'1');
 p.$('ai-reset').click();await wait(10);assert.ok(p.st.data.aiAuthors);p.$('ai-reset').click();await wait(30);assert.equal(p.st.data.aiAuthors,undefined);assert.equal(p.$('ai-watch-empty').hidden,false);
 
 // the learned guide: shown, editable, refreshable
 p=await popup();p.pw.chrome.runtime={sendMessage:async m=>{p.sent=m;return{guide:'x'};}};await p.st.area.set({aiProfile:{t:'Short praise is human.',next:3,done:2,n:2,u:1700000000000},aiLabels:[{i:'1',t:'a',l:1,q:1},{i:'2',t:'b',l:0,q:3}]});await wait(30);
-assert.equal(p.$('ai-guide').value,'Short praise is human.');assert.match(p.$('ai-learned-count').textContent,/2 marks/);assert.match(p.$('ai-guide-meta').textContent,/1 newer mark/);assert.equal(p.$('ai-guide-update').disabled,false);
+assert.equal(p.$('ai-guide').value,'Short praise is human.');assert.match(p.$('ai-learned-count').textContent,/^2$/);assert.match(p.$('ai-guide-meta').textContent,/1 newer mark/);assert.equal(p.$('ai-guide-update').disabled,false);
 p.$('ai-guide').value='Short praise is human. Hashtag walls are AI.';p.$('ai-guide').dispatchEvent(new p.pw.Event('change'));await wait(30);assert.equal(p.st.data.aiProfile.t,'Short praise is human. Hashtag walls are AI.');assert.equal(p.st.data.aiProfile.done,2,'editing keeps progress');
 p.$('ai-guide-update').click();await wait(30);assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),{type:'ai:distill',force:true});
 p.$('ai-reset').click();await wait(10);p.$('ai-reset').click();await wait(30);assert.equal(p.st.data.aiProfile,undefined);assert.equal(p.$('ai-guide').value,'');
@@ -243,9 +243,9 @@ p.$('ai-reset').click();await wait(10);p.$('ai-reset').click();await wait(30);as
 {
  const tab=p=>p.$('replyscan-tab');
  let q=await popup();assert.equal(tab(q).hidden,true,'invisible by default for new users');
- for(let i=0;i<4;i++)q.$('update-status').click();await wait(30);assert.equal(tab(q).hidden,true,'four taps are not enough');
- q.$('update-status').click();await wait(50);assert.equal(q.st.data.labsEnabled,true);assert.equal(tab(q).hidden,false);assert.equal(q.$('update-status').textContent,'Labs unlocked');
- for(let i=0;i<5;i++)q.$('update-status').click();await wait(50);assert.equal(q.st.data.labsEnabled,false);assert.equal(tab(q).hidden,true,'same gesture hides it again');
+ for(let i=0;i<4;i++)q.$('brand-name').click();await wait(30);assert.equal(tab(q).hidden,true,'four taps are not enough');
+ q.$('brand-name').click();await wait(50);assert.equal(q.st.data.labsEnabled,true);assert.equal(tab(q).hidden,false);assert.equal(q.$('brand-name').textContent,'Labs unlocked');
+ for(let i=0;i<5;i++)q.$('brand-name').click();await wait(50);assert.equal(q.st.data.labsEnabled,false);assert.equal(tab(q).hidden,true,'same gesture hides it again');
  // someone who already set up an engine before Labs existed keeps the feature
  const st=storage({aiEngine:'anthropic'});const pd=new JSDOM(read('popup.html'),{runScripts:'outside-only',url:'https://example.test'});pd.window.chrome={storage:{local:st.area,onChanged:{addListener(){}}}};pd.window.eval(read('labs-popup.js'));await wait(30);
  assert.equal(pd.window.document.getElementById('replyscan-tab').hidden,false);assert.equal(st.data.labsEnabled,true);
@@ -259,7 +259,7 @@ p.$('ai-reset').click();await wait(10);p.$('ai-reset').click();await wait(30);as
 }
 
 // manifest: needs only an optional, user-approved reach to the three providers
-const m=JSON.parse(read('manifest.json'));assert.deepEqual(JSON.parse(JSON.stringify(m.optional_host_permissions)),['https://api.anthropic.com/*','https://api.openai.com/*','https://generativelanguage.googleapis.com/*']);assert.ok(!m.permissions.includes('offscreen'),'no new install-time permission');assert.ok(!m.host_permissions.some(h=>/anthropic|openai|googleapis/.test(h)));
+const m=JSON.parse(read('manifest.json'));assert.deepEqual(JSON.parse(JSON.stringify(m.optional_host_permissions)),['https://api.anthropic.com/*','https://api.openai.com/*','https://ai-gateway.vercel.sh/*','https://generativelanguage.googleapis.com/*']);assert.ok(!m.permissions.includes('offscreen'),'no new install-time permission');assert.ok(!m.host_permissions.some(h=>/anthropic|openai|googleapis/.test(h)));
 const group=m.content_scripts.find(c=>c.js.includes('linkedin-ai.js'));assert.deepEqual(group.matches,['https://www.linkedin.com/*','https://linkedin.com/*']);
 for(const f of['ai-core.js','ai-providers.js','ai-background.js','ai-popup.js','linkedin-ai.js'])assert.ok(fs.existsSync(path.join(dir,f)),f);
 console.log('PASS: reply scanner: prompt/parse, provider requests, caching, user labels override and teach, author counts, dimming + controls, theme, popup engine setup, manifest.');

@@ -1,85 +1,255 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>SuperChrome</title><link rel="stylesheet" href="popup.css"></head>
 <body>
-<header class="brand"><img src="icons/128.png" width="44" height="44" alt=""><div><h1>SuperChrome<span class="brand-dot">.</span></h1></div></header>
-<div class="toolbox">
-<nav role="tablist" aria-label="Apps" aria-orientation="vertical"><button id="instagram-tab" role="tab" aria-label="Instagram" title="Instagram" aria-selected="false" aria-controls="instagram-app" tabindex="-1"><img src="icons/apps/instagram.svg" alt="" width="22" height="22"></button>
-<button id="youtube-tab" role="tab" aria-label="YouTube" title="YouTube" aria-selected="false" aria-controls="youtube-app" tabindex="-1"><img src="icons/apps/youtube.svg" alt="" width="22" height="22"></button>
-<button id="x-tab" role="tab" aria-label="X" title="X" aria-selected="false" aria-controls="x-app" tabindex="-1"><img src="icons/apps/x.svg" alt="" width="22" height="22"></button>
-<button id="linkedin-tab" role="tab" aria-label="LinkedIn" title="LinkedIn" aria-selected="false" aria-controls="linkedin-app" tabindex="-1"><img src="icons/apps/linkedin.svg" alt="" width="22" height="22"></button>
-<button id="facebook-tab" role="tab" aria-label="Facebook" title="Facebook" aria-selected="false" aria-controls="facebook-app" tabindex="-1"><img src="icons/apps/facebook.svg" alt="" width="22" height="22"></button>
-<button id="gmail-tab" role="tab" aria-label="Gmail" title="Gmail" aria-selected="false" aria-controls="gmail-app" tabindex="-1"><img src="icons/apps/gmail.svg" alt="" width="22" height="22"></button>
-<button id="netflix-tab" role="tab" aria-label="Netflix" title="Netflix" aria-selected="false" aria-controls="netflix-app" tabindex="-1"><img src="icons/apps/netflix.svg" alt="" width="22" height="22"></button>
-<button id="replyscan-tab" data-labs hidden role="tab" aria-label="AI Reply Scanner" title="AI Reply Scanner" aria-selected="false" aria-controls="replyscan-app" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"></path><path d="M12 8.2l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"></path></svg></button>
-<button id="tools-tab" role="tab" aria-label="Tools" title="Tools" aria-selected="true" aria-controls="tools-app" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"></path><circle cx="8" cy="7" r="3"></circle><circle cx="16" cy="17" r="3"></circle></svg></button></nav>
-<main class="workspace"><section id="instagram-app" class="app-panel" role="tabpanel" aria-labelledby="instagram-tab" hidden=""><h2>Instagram</h2>
-<div id="instagram-focus-controls" class="feed-row"><div class="feature-line"><label class="toggle"><input id="instagram-focus" type="checkbox" disabled=""><span>Hide feed</span></label><details class="feature-info"><summary aria-label="About Hide feed"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Hide the home feed and stories. You can take a timed break to see them again.</p></details></div><p id="instagram-focus-status" role="status"></p></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="instagram-audio-enabled" type="checkbox" disabled=""><span>Auto-unmute videos</span></label><details class="feature-info"><summary aria-label="About Auto-unmute videos"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Starts Instagram videos with sound. You can still mute the current video. In a fresh tab, Chrome may need your first click before sound can start.</p></details></div><p id="instagram-audio-status" role="status"></p></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="instagram-download-button" type="checkbox" disabled=""><span>Download button</span></label><details class="feature-info"><summary aria-label="About Download button"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Adds a download button next to the interaction buttons on videos, and over photos. Turn it off to hide it.</p></details></div><p id="instagram-download-status" role="status"></p></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="instagram-stats-enabled" type="checkbox" disabled=""><span>Stats on posts and reels</span></label><details class="feature-info"><summary aria-label="About Stats on posts and reels"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Show upload date, views, likes, comments, sends and saves on open posts. Sign in to see stats. Only your own posts show saves.</p></details></div></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="instagram-grid-stats-enabled" type="checkbox" disabled=""><span>Stats on profile grids</span></label><details class="feature-info"><summary aria-label="About Stats on profile grids"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Show date and stats on profile and Reels tiles as you scroll. Sign in to see stats. Only your own posts show saves.</p></details></div><p id="instagram-stats-status" role="status"></p></div>
-</section>
-<section id="youtube-app" class="app-panel" role="tabpanel" aria-labelledby="youtube-tab" hidden=""><h2>YouTube</h2>
-<div id="youtube-focus-controls" class="feed-row"><div class="youtube-row"><label class="toggle"><input id="youtube-focus-enabled" type="checkbox" aria-label="Hide YouTube distractions" disabled=""><span>Hide distractions</span></label><details class="feature-info"><summary aria-label="About Hide distractions"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Hide the feed, Shorts or related videos. Use Customize to choose.</p></details><details id="youtube-focus-options"><summary>Customize</summary><div class="youtube-options"><div class="mode-picker" role="group" aria-label="YouTube hiding mode"><button type="button" data-youtube-mode="simple" aria-pressed="true">All three</button><button type="button" data-youtube-mode="custom" aria-pressed="false">Choose</button></div><select id="youtube-focus-mode" hidden="" aria-label="Choose what to hide"><option value="simple">Simple</option><option value="custom">Custom</option></select><p id="youtube-simple-summary">Feed, Shorts and related videos hidden.</p><div id="youtube-focus-custom" hidden=""><label class="choice-row"><input id="youtube-hide-feed" type="checkbox" disabled=""><span>Hide Feed</span></label><label class="choice-row"><input id="youtube-hide-shorts" type="checkbox" disabled=""><span>Shorts</span></label><label class="choice-row"><input id="youtube-hide-related" type="checkbox" disabled=""><span>Sidebar related videos</span></label></div></div></details></div><p id="youtube-focus-status" role="status"></p></div>
-<div data-tool-slot="rewind-control"></div><div id="youtube-recovery-controls">
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="youtube-recovery" type="checkbox" disabled=""><span>Retry blocked playback in Brave</span></label><details class="feature-info"><summary aria-label="About Retry blocked playback in Brave"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Reload once when Brave shows YouTube’s ad-blocker warning. Playback may still be blocked.</p></details></div><p id="youtube-recovery-status" role="status"></p></div></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="youtube-download-button" type="checkbox" disabled=""><span>Download button on videos</span></label><details class="feature-info"><summary aria-label="About Download button on videos"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Adds a download button next to Like and Share. Turn it off to hide it. Needs the local helper below.</p></details></div><p id="youtube-download-status" role="status"></p></div>
-<section id="download-panel"><div id="helper-setup" hidden=""><div class="section-heading"><h3>Set up YouTube downloads</h3><button id="dismiss-helper" aria-label="Close helper setup" title="Close">×</button></div><p>The download button needs a small local helper for YouTube. Copy this prompt to your AI and it will set it up.</p><button id="copy-helper-prompt" class="primary">Copy Prompt</button><button id="check-helper">Already set up? Check again</button><p id="helper-setup-status" role="status"></p></div>
-<button id="show-helper-setup" hidden="">Set up YouTube helper</button><p id="helper-ready" hidden="">YouTube download helper is connected.</p></section>
-</section>
-<section id="x-app" class="app-panel" role="tabpanel" aria-labelledby="x-tab" hidden=""><h2>X</h2>
-<div id="x-focus-controls" class="feed-row"><div class="feature-line"><label class="toggle"><input id="x-focus" type="checkbox" disabled=""><span>Hide feed</span></label><details class="feature-info"><summary aria-label="About Hide feed"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Hide the home timeline. You can take a timed break to see it again.</p></details></div><p id="x-focus-status" role="status"></p></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="x-download-button" type="checkbox" disabled=""><span>Download button on videos</span></label><details class="feature-info"><summary aria-label="About Download button on videos"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Adds a download button to the action row of posts with video. Turn it off to hide it.</p></details></div><p id="x-download-status" role="status"></p></div>
-<div data-tool-slot="reel-panel"></div>
-</section>
-<section id="linkedin-app" class="app-panel" role="tabpanel" aria-labelledby="linkedin-tab" hidden=""><h2>LinkedIn</h2>
-<div id="linkedin-focus-controls" class="feed-row"><div class="youtube-row"><label class="toggle"><input id="linkedin-focus" type="checkbox" disabled=""><span>Hide feed</span></label><details class="feature-info"><summary aria-label="About Hide feed"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Hide the home feed and take timed breaks. Customize network reaction alerts and game invites here.</p></details><details><summary>Customize</summary><div class="youtube-options"><label class="choice-row"><input id="linkedin-notifications" type="checkbox" disabled=""><span>Hide network reaction alerts</span></label><label class="choice-row"><input id="linkedin-game-notifications" type="checkbox" disabled=""><span>Hide game invites</span></label><p id="linkedin-notifications-status" role="status"></p></div></details></div><p id="linkedin-focus-status" role="status"></p></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="linkedin-dark-mode" type="checkbox" disabled=""><span>Dark mode</span></label><details class="feature-info"><summary aria-label="About Dark mode"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Match LinkedIn to your system appearance.</p></details></div><p id="linkedin-dark-status" role="status"></p></div>
-</section>
-<section id="facebook-app" class="app-panel" role="tabpanel" aria-labelledby="facebook-tab" hidden=""><h2>Facebook</h2>
-<h3>Meta Ad Library</h3>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="ad-library-enabled" type="checkbox" disabled=""><span>Compact ad insights</span></label><details class="feature-info"><summary aria-label="About Compact ad insights"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Show days running, creative reuse and low reach. Eligible EU ads also show audience cues.</p></details></div></div>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="ad-library-filter-bar" type="checkbox" disabled=""><span>Filter bar</span></label><details class="feature-info"><summary aria-label="About Filter bar"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Sort and filter ads. Winners are active ads with high run time and sufficient reach.</p></details></div><p id="ad-library-status" role="status"></p></div>
-<div data-tool-slot="reel-panel"></div>
-</section>
-<section id="gmail-app" class="app-panel" role="tabpanel" aria-labelledby="gmail-tab" hidden=""><h2>Gmail</h2>
-
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="gmail-dark-mode" type="checkbox" disabled=""><span>Dark mode</span></label><details class="feature-info"><summary aria-label="About Dark mode"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Match Gmail to your system appearance.</p></details></div><p id="gmail-dark-status" role="status"></p></div>
-</section>
-<section id="netflix-app" class="app-panel" role="tabpanel" aria-labelledby="netflix-tab" hidden=""><h2>Netflix</h2>
-
-<div data-tool-slot="rewind-control"></div>
-</section>
-<section id="replyscan-app" class="app-panel" role="tabpanel" aria-labelledby="replyscan-tab" hidden=""><h2>AI Reply Scanner</h2>
-<p class="intro">Spots LinkedIn replies that look written by AI. They are dimmed and marked, never hidden. Mark any reply AI or Not AI and it learns your taste.</p>
-<div class="feature"><div class="feature-line"><label class="toggle"><input id="ai-scan" type="checkbox" disabled=""><span>Scan replies on LinkedIn</span></label><details class="feature-info"><summary aria-label="About Scan replies"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Reads the replies already on your screen while you scroll a post. Nothing is deleted, hidden or posted. Reply text is sent only to the engine you choose below.</p></details></div></div>
-<h3>AI engine</h3>
-<div id="ai-engines" role="radiogroup" aria-label="AI engine">
-<button type="button" role="radio" aria-checked="false" data-engine="nano"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path></svg><span><strong>Built into Chrome</strong><small>Free, private, runs on this computer</small></span></button>
-<button type="button" role="radio" aria-checked="false" data-engine="anthropic"><img class="ai-logo ai-mono" src="icons/apps/anthropic.svg" alt="" width="20" height="20"><span><strong>Anthropic</strong><small>Use your own API key</small></span></button>
-<button type="button" role="radio" aria-checked="false" data-engine="openai"><img class="ai-logo ai-mono" src="icons/apps/openai.svg" alt="" width="20" height="20"><span><strong>OpenAI</strong><small>Use your own API key</small></span></button>
-<button type="button" role="radio" aria-checked="false" data-engine="gemini"><img class="ai-logo" src="icons/apps/gemini.svg" alt="" width="20" height="20"><span><strong>Google Gemini</strong><small>Use your own API key</small></span></button>
+<header class="brand">
+<img src="icons/48.png" width="26" height="26" alt="">
+<h1 id="brand-name">SuperChrome<span class="brand-dot">.</span></h1>
+<div class="updates">
+<button id="check-updates" class="upd" data-s="ok"><i class="upd-dot"></i><span id="update-label">SuperChrome</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path class="upd-refresh" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/><path class="upd-down" d="M6 9l6 6 6-6"/></svg></button>
+<div id="update-box" class="updbox" hidden>
+<p id="update-status" role="status"></p>
+<button id="copy-update-prompt" class="primary" hidden>Copy update prompt</button>
+<ol id="update-steps" hidden>
+<li>Paste the prompt into your AI assistant (Claude Code, Codex…).</li>
+<li>When it's done, click back into Chrome. SuperChrome finishes updating by itself.</li>
+<li>Refresh open websites.</li>
+<li>Still on the old version? <a id="open-extensions" href="#">Open the extensions page</a> and reload SuperChrome there.</li>
+</ol>
 </div>
-<div id="ai-nano" class="ai-box" hidden=""><p id="ai-nano-text"></p><button id="ai-nano-download" class="primary" hidden="">Download the on-device model</button><progress id="ai-nano-progress" max="100" value="0" hidden=""></progress></div>
-<div id="ai-key-box" class="ai-box" hidden=""><label for="ai-key" id="ai-key-label">API key</label><input id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key"><button id="ai-key-save" class="primary">Save key and choose model</button><div id="ai-model-row" hidden=""><label for="ai-model">Model</label><select id="ai-model"></select><small id="ai-model-hint"></small><button id="ai-key-remove">Remove key</button></div><small>Your key stays in this browser. SuperChrome sends reply text straight to the provider, never through a server of ours.</small></div>
-<p id="ai-status" role="status"></p>
-<details class="app-action" id="ai-learned"><summary>What it learned <span id="ai-learned-count"></span></summary><div class="action-body"><p>A short guide, rewritten from your AI and Not AI marks every few marks and added to each scan. Edit it if you disagree.</p><label for="ai-guide">Your guide</label><textarea id="ai-guide" rows="7" maxlength="1100" spellcheck="false" placeholder="Nothing yet. Mark a few replies as AI or Not AI and it will write itself."></textarea><button id="ai-guide-update">Update from my latest marks</button><small id="ai-guide-meta"></small></div></details>
-<details class="app-action" id="ai-people"><summary>People flagged <span id="ai-watch-count"></span></summary><div class="action-body"><ul id="ai-watch" aria-label="People flagged for AI replies"></ul><p id="ai-watch-empty">No one yet. Mark replies as AI or let the scanner find them.</p><button id="ai-export">Export what it learned</button><button id="ai-reset">Reset what it learned</button></div></details>
+</div>
+</header>
+<div class="finish-update"><button id="reload-superchrome" class="primary" hidden>Reload SuperChrome</button></div>
+<nav class="strip" role="tablist" aria-label="Apps">
+<button id="instagram-tab" role="tab" aria-label="Instagram" title="Instagram" aria-selected="false" aria-controls="instagram-app" tabindex="-1"><img src="icons/apps/instagram.svg" alt="" width="20" height="20"></button>
+<button id="youtube-tab" role="tab" aria-label="YouTube" title="YouTube" aria-selected="false" aria-controls="youtube-app" tabindex="-1"><img src="icons/apps/youtube.svg" alt="" width="20" height="20"></button>
+<button id="x-tab" role="tab" aria-label="X" title="X" aria-selected="false" aria-controls="x-app" tabindex="-1"><img src="icons/apps/x.svg" alt="" width="20" height="20" class="mono"></button>
+<button id="linkedin-tab" role="tab" aria-label="LinkedIn" title="LinkedIn" aria-selected="false" aria-controls="linkedin-app" tabindex="-1"><img src="icons/apps/linkedin.svg" alt="" width="20" height="20"></button>
+<button id="facebook-tab" role="tab" aria-label="Facebook" title="Facebook" aria-selected="false" aria-controls="facebook-app" tabindex="-1"><img src="icons/apps/facebook.svg" alt="" width="20" height="20"></button>
+<button id="gmail-tab" role="tab" aria-label="Gmail" title="Gmail" aria-selected="false" aria-controls="gmail-app" tabindex="-1"><img src="icons/apps/gmail.svg" alt="" width="20" height="20"></button>
+<button id="meet-tab" role="tab" aria-label="Google Meet" title="Google Meet" aria-selected="false" aria-controls="meet-app" tabindex="-1"><img src="icons/apps/meet.svg" alt="" width="20" height="20"></button>
+<button id="netflix-tab" role="tab" aria-label="Netflix" title="Netflix" aria-selected="false" aria-controls="netflix-app" tabindex="-1"><img src="icons/apps/netflix.svg" alt="" width="20" height="20"></button>
+<i class="sep" aria-hidden="true"></i>
+<button id="replyscan-tab" data-labs hidden role="tab" aria-label="AI Reply Scanner" title="AI Reply Scanner" aria-selected="false" aria-controls="replyscan-app" tabindex="-1"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M12 8.2l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9z"/></svg></button>
+<button id="tools-tab" role="tab" aria-label="Tools" title="Tools" aria-selected="true" aria-controls="tools-app" tabindex="0"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></svg></button>
+</nav>
+<main class="workspace">
+
+<section id="instagram-app" class="app-panel" role="tabpanel" aria-labelledby="instagram-tab" hidden>
+<div class="ph"><h2>Instagram</h2><p>Feed, sound, downloads and stats.</p><span class="here">This tab</span></div>
+<div class="tiles">
+<div id="instagram-focus-controls" class="tile"><label class="toggle"><span>Hide feed</span><input id="instagram-focus" type="checkbox" disabled></label><p class="d">Hide the home feed and stories. Take a timed break to see them again.</p><p id="instagram-focus-status" role="status"></p></div>
+<div class="tile"><label class="toggle"><span>Auto-unmute videos</span><input id="instagram-audio-enabled" type="checkbox" disabled></label><p class="d">Start videos with sound. You can still mute the current one. In a fresh tab, Chrome may need your first click.</p><p id="instagram-audio-status" role="status"></p></div>
+<div class="tile"><label class="toggle"><span>Download button</span><input id="instagram-download-button" type="checkbox" disabled></label><p class="d">A download button next to the buttons on videos, and over photos.</p><p id="instagram-download-status" role="status"></p></div>
+<div class="tile"><label class="toggle"><span>Stats on posts and reels</span><input id="instagram-stats-enabled" type="checkbox" disabled></label><p class="d">Upload date, views, likes, comments, sends and saves on open posts. Sign in to see them.</p></div>
+<div class="tile"><label class="toggle"><span>Stats on profile grids</span><input id="instagram-grid-stats-enabled" type="checkbox" disabled></label><p class="d">Date and stats on profile and Reels tiles as you scroll. Only your own posts show saves.</p><p id="instagram-stats-status" role="status"></p></div>
+</div>
 </section>
-<section id="tools-app" class="app-panel" role="tabpanel" aria-labelledby="tools-tab"><h2>Tools</h2>
-<section id="guard-panel"><h3>Popup blocker</h3><div class="feature-line"><label class="toggle guard-master"><input id="enabled" type="checkbox" disabled=""><span>Block popups</span></label><details class="feature-info"><summary aria-label="About popup blocker"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Close unwanted tabs and windows opened by protected sites. Pause it to stop blocking everywhere.</p></details></div>
-<div class="feature-line guard-site"><label class="toggle"><input id="site" type="checkbox" disabled=""><span id="site-label">Open a website to protect it</span></label></div>
-<details class="app-action"><summary>Protected sites <span id="guard-count"></span></summary><div class="action-body"><ul id="guard-sites" aria-label="Protected websites"></ul></div></details>
-<p id="guard-status" role="status"></p><button id="reload" hidden="">Reload page to apply</button></section>
-<details class="app-action" id="hide-elements"><summary>Hide page elements</summary><div class="action-body"><button class="primary" id="pick-element" disabled="">Pick an element</button>
+
+<section id="youtube-app" class="app-panel" role="tabpanel" aria-labelledby="youtube-tab" hidden>
+<div class="ph"><h2>YouTube</h2><p>Distractions, rewind and downloads.</p><span class="here">This tab</span></div>
+<div class="tiles">
+<div id="youtube-focus-controls" class="tile"><label class="toggle"><span>Hide distractions</span><input id="youtube-focus-enabled" type="checkbox" disabled></label><p class="d">Hide the feed, Shorts and related videos. Pick which below.</p>
+<div id="youtube-focus-options"><select id="youtube-focus-mode" hidden aria-label="What to hide"><option value="simple">All three</option><option value="custom">Custom</option></select><p id="youtube-simple-summary" hidden></p>
+<div id="youtube-focus-custom" class="chips" role="group" aria-label="What to hide">
+<label class="chip"><input id="youtube-hide-feed" type="checkbox" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Feed</span></label>
+<label class="chip"><input id="youtube-hide-shorts" type="checkbox" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Shorts</span></label>
+<label class="chip"><input id="youtube-hide-related" type="checkbox" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Related videos</span></label>
+</div></div>
+<p id="youtube-focus-status" role="status"></p></div>
+<div data-tool-slot="rewind-control"></div>
+<section id="download-panel">
+<div class="tile"><label class="toggle"><span>Download button on videos</span><input id="youtube-download-button" type="checkbox" disabled></label><p class="d">Next to Like and Share. Uses the local helper.</p><p id="youtube-download-status" role="status"></p><p id="helper-ready" class="ok-note" hidden>Helper connected</p><button id="show-helper-setup" class="link" hidden>Set up the YouTube helper</button></div>
+<div id="youtube-recovery-controls" class="tile"><label class="toggle"><span>Retry blocked playback in Brave</span><input id="youtube-recovery" type="checkbox" disabled></label><p class="d">Reload once when Brave shows YouTube’s ad-blocker warning. Playback may still be blocked.</p><p id="youtube-recovery-status" role="status"></p></div>
+<div id="helper-setup" class="card wide" hidden><div class="section-heading"><h3>Set up YouTube downloads</h3><button id="dismiss-helper" aria-label="Close helper setup" title="Close">×</button></div><p>The download button needs a small local helper for YouTube. Copy this prompt to your AI and it will set it up.</p><div class="row-btns"><button id="copy-helper-prompt" class="primary">Copy prompt</button><button id="check-helper">Already set up? Check again</button></div><p id="helper-setup-status" role="status"></p></div>
+</section>
+</div>
+</section>
+
+<section id="x-app" class="app-panel" role="tabpanel" aria-labelledby="x-tab" hidden>
+<div class="ph"><h2>X</h2><p>Timeline and video downloads.</p><span class="here">This tab</span></div>
+<div class="tiles">
+<div id="x-focus-controls" class="tile"><label class="toggle"><span>Hide feed</span><input id="x-focus" type="checkbox" disabled></label><p class="d">Hide the home timeline. Take a timed break to see it again.</p><p id="x-focus-status" role="status"></p></div>
+<div class="tile"><label class="toggle"><span>Download button on videos</span><input id="x-download-button" type="checkbox" disabled></label><p class="d">A download button in the action row of posts with video.</p><p id="x-download-status" role="status"></p></div>
+<div data-tool-slot="reel-panel"></div>
+</div>
+</section>
+
+<section id="linkedin-app" class="app-panel" role="tabpanel" aria-labelledby="linkedin-tab" hidden>
+<div class="ph"><h2>LinkedIn</h2><p>Feed, alerts and dark mode.</p><span class="here">This tab</span></div>
+<div class="tiles">
+<div id="linkedin-focus-controls" class="tile"><label class="toggle"><span>Hide feed</span><input id="linkedin-focus" type="checkbox" disabled></label><p class="d">Hide the home feed and take timed breaks. Also hide these notifications:</p>
+<div class="chips">
+<label class="chip"><input id="linkedin-notifications" type="checkbox" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Network reactions</span></label>
+<label class="chip"><input id="linkedin-game-notifications" type="checkbox" disabled><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Game invites</span></label>
+</div>
+<p id="linkedin-notifications-status" role="status"></p><p id="linkedin-focus-status" role="status"></p></div>
+<div class="tile"><label class="toggle"><span>Dark mode</span><input id="linkedin-dark-mode" type="checkbox" disabled></label><p class="d">Match LinkedIn to your system appearance.</p><p id="linkedin-dark-status" role="status"></p></div>
+</div>
+</section>
+
+<section id="facebook-app" class="app-panel" role="tabpanel" aria-labelledby="facebook-tab" hidden>
+<div class="ph"><h2>Facebook</h2><p>Meta Ad Library insights and reels.</p><span class="here">This tab</span></div>
+<div class="tiles">
+<h3 class="gt">Meta Ad Library</h3>
+<div class="tile"><label class="toggle"><span>Compact ad insights</span><input id="ad-library-enabled" type="checkbox" disabled></label><p class="d">Days running, creative reuse and low reach. Eligible EU ads also show audience cues.</p></div>
+<div class="tile"><label class="toggle"><span>Filter bar</span><input id="ad-library-filter-bar" type="checkbox" disabled></label><p class="d">Sort and filter ads. Winners are active ads with long run time and enough reach.</p></div>
+<p id="ad-library-status" role="status" class="wide"></p>
+<div data-tool-slot="reel-panel"></div>
+</div>
+</section>
+
+<section id="gmail-app" class="app-panel" role="tabpanel" aria-labelledby="gmail-tab" hidden>
+<div class="ph"><h2>Gmail</h2><p>Dark mode that follows your system.</p><span class="here">This tab</span></div>
+<div class="tiles">
+<div class="tile wide"><label class="toggle"><span>Dark mode</span><input id="gmail-dark-mode" type="checkbox" disabled></label><p class="d">Match Gmail to your system appearance.</p><p id="gmail-dark-status" role="status"></p></div>
+</div>
+</section>
+
+<section id="meet-app" class="app-panel" role="tabpanel" aria-labelledby="meet-tab" hidden>
+<div class="ph"><h2>Google Meet</h2><p>Record calls, get transcripts.</p><span class="here">This tab</span></div>
+<div id="meet-setup" class="card meet-setup" hidden>
+<div class="setup-top"><img src="icons/apps/meet.svg" width="34" height="34" alt=""><div><strong>Turn your calls into transcripts</strong><span>SuperChrome records your Meet calls and writes a transcript that tells the speakers apart.</span></div></div>
+<ol class="steps">
+<li><strong>Create an AI Gateway key</strong><span>On vercel.com, open AI Gateway, then API Keys.</span></li>
+<li><label for="meet-key">Paste it here</label><input id="meet-key" class="field" type="password" autocomplete="off" spellcheck="false" placeholder="Vercel AI Gateway API key"></li>
+<li><strong>Join a call</strong><span>Recording starts by itself and pauses while you are muted.</span></li>
+</ol>
+<button id="meet-key-save" class="primary">Save key and turn on</button>
+<small>About $0.45 per hour of call, billed to your key. Audio and transcripts stay in this browser; audio goes only to Vercel AI Gateway. Let people know you are recording.</small>
+</div>
+<p id="meet-status" role="status"></p>
+<div id="meet-now" class="meet-now" hidden>
+<i class="meet-dot"></i>
+<div class="meet-now-text"><strong id="meet-now-title"></strong><span id="meet-now-meta"></span><div id="meet-now-track" class="meet-track" hidden><i id="meet-now-fill"></i></div></div>
+<button id="meet-show-bar" hidden>Show the recording bar</button>
+</div>
+<div class="meet-transcripts">
+<h3 class="sec-h">Transcripts <span id="meet-calls-count"></span></h3>
+<ul id="meet-calls" class="card" aria-label="Transcripts"></ul>
+<p id="meet-calls-empty" class="card empty">None yet. Join a Meet call with recording on.</p>
+</div>
+<div class="two meet-main">
+<div class="tile"><label class="toggle"><span>Record my Meet calls</span><input id="meet-record" type="checkbox" disabled></label><p class="d">Starts when you join and pauses while you're muted. About $0.45 per hour. Let people know you are recording.</p></div>
+<div class="card meet-settings" id="meet-settings">
+<div class="set-row"><label for="meet-language">Call language</label><select id="meet-language" class="field" disabled><option value="">Detect automatically</option><option value="es">Spanish</option><option value="en">English</option><option value="de">German</option></select></div>
+<div class="set-row"><span>AI Gateway key</span><code id="meet-key-hint"></code><button id="meet-key-change" class="small">Change</button></div>
+</div>
+</div>
+</section>
+
+<section id="netflix-app" class="app-panel" role="tabpanel" aria-labelledby="netflix-tab" hidden>
+<div class="ph"><h2>Netflix</h2><p>Keyboard rewind.</p><span class="here">This tab</span></div>
+<div class="tiles one"><div data-tool-slot="rewind-control"></div></div>
+</section>
+
+<section id="replyscan-app" class="app-panel" role="tabpanel" aria-labelledby="replyscan-tab" hidden>
+<div class="ph"><h2>AI Reply Scanner</h2><p>Spot AI-written LinkedIn replies.</p></div>
+<div class="tile wide"><label class="toggle"><span>Scan replies on LinkedIn <em class="badge">Labs</em></span><input id="ai-scan" type="checkbox" disabled></label><p class="d">Dims and marks replies that look written by AI, never hides or posts. Mark any reply AI or Not AI and it learns your taste. Reply text goes only to the engine you choose.</p></div>
+<h3 class="sec-h">AI engine</h3>
+<div id="ai-engines" role="radiogroup" aria-label="AI engine">
+<button type="button" role="radio" aria-checked="false" data-engine="nano"><span class="lg"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><span><strong>Built into Chrome</strong><small>Free, on this computer</small></span></button>
+<button type="button" role="radio" aria-checked="false" data-engine="anthropic"><span class="lg"><img class="ai-logo mono" src="icons/apps/anthropic.svg" alt="" width="18" height="18"></span><span><strong>Anthropic</strong><small>Your API key</small></span></button>
+<button type="button" role="radio" aria-checked="false" data-engine="openai"><span class="lg"><img class="ai-logo mono" src="icons/apps/openai.svg" alt="" width="18" height="18"></span><span><strong>OpenAI</strong><small>Your API key</small></span></button>
+<button type="button" role="radio" aria-checked="false" data-engine="gemini"><span class="lg"><img class="ai-logo" src="icons/apps/gemini.svg" alt="" width="18" height="18"></span><span><strong>Google Gemini</strong><small>Your API key</small></span></button>
+</div>
+<div id="ai-nano" class="card ai-box" hidden>
+<p id="ai-nano-text"></p>
+<button id="ai-nano-download" class="primary" hidden>Download the on-device model</button>
+<progress id="ai-nano-progress" max="100" value="0" hidden></progress>
+</div>
+<div id="ai-key-box" class="card ai-box" hidden>
+<label for="ai-key" id="ai-key-label">API key</label>
+<div class="key-line"><input id="ai-key" class="field" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your API key"><button id="ai-key-save" class="primary">Save key and choose model</button></div>
+<div id="ai-model-row" hidden>
+<div class="key-line"><label for="ai-model">Model</label><select id="ai-model" class="field"></select><button id="ai-key-remove" class="small">Remove key</button></div>
+<small id="ai-model-hint"></small>
+</div>
+<small>Your key stays in this browser. SuperChrome sends reply text straight to the provider, never through a server of ours.</small>
+</div>
+<p id="ai-status" role="status"></p>
+<h3 class="sec-h">What it knows</h3>
+<div class="stats">
+<details id="ai-learned">
+<summary><b id="ai-learned-count">0</b><span>Marks learned</span></summary>
+<div class="action-body">
+<p>A short guide, rewritten from your AI and Not AI marks every few marks and added to each scan. Edit it if you disagree.</p>
+<label for="ai-guide">Your guide</label>
+<textarea id="ai-guide" class="field" rows="6" maxlength="1100" spellcheck="false" placeholder="Nothing yet. Mark a few replies as AI or Not AI and it will write itself."></textarea>
+<button id="ai-guide-update">Update from my latest marks</button>
+<small id="ai-guide-meta"></small>
+</div>
+</details>
+<details id="ai-people">
+<summary><b id="ai-watch-count">0</b><span>People flagged</span></summary>
+<div class="action-body">
+<ul id="ai-watch" aria-label="People flagged for AI replies"></ul>
+<p id="ai-watch-empty">No one yet. Mark replies as AI or let the scanner find them.</p>
+<div class="row-btns"><button id="ai-export">Export what it learned</button><button id="ai-reset">Reset what it learned</button></div>
+</div>
+</details>
+</div>
+</section>
+
+<section id="tools-app" class="app-panel" role="tabpanel" aria-labelledby="tools-tab">
+<div class="ph"><h2>Tools</h2><p>Work on any website.</p></div>
+<div class="two">
+<section id="guard-panel" class="card tool">
+<div class="tool-head"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span><label class="toggle"><span><strong>Popup blocker</strong><small>Closes unwanted tabs and windows that protected sites open.</small></span><input id="enabled" type="checkbox" disabled></label></div>
+<label class="toggle site-row"><span id="site-label">Open a website to protect it</span><input id="site" type="checkbox" disabled></label>
+<details class="disc">
+<summary><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>Protected sites <span id="guard-count" class="badge"></span></summary>
+<ul id="guard-sites" aria-label="Protected websites"></ul>
+</details>
+<p id="guard-status" role="status"></p>
+<button id="reload" hidden>Reload page to apply</button>
+</section>
+<section id="hide-elements" class="card tool">
+<div class="tool-head"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/><path d="M13 13l5 5"/></svg></span><span class="tool-title"><strong>Hide page elements</strong><small>Click anything on a page to hide it. It stays hidden next time.</small></span></div>
+<button class="primary" id="pick-element" disabled>Pick an element</button>
 <p id="hide-status" role="status">Reading website…</p>
 <ul id="hidden-list"></ul>
-<button id="restore-hidden" disabled="">Restore all</button></div></details>
-
+<button id="restore-hidden" disabled>Restore all</button>
 </section>
-<div hidden="" id="shared-tools"><section class="video-actions" id="reel-panel"><button id="inspect">Show date &amp; views</button>
-<button id="watch">Open in Watch</button>
-<p id="reel-status" role="status"></p></section><div id="rewind-control"><div class="feature"><div class="feature-line"><label class="toggle"><input id="video-rewind-enabled" type="checkbox" disabled=""><span>Five-second rewind</span></label><details class="feature-info"><summary aria-label="About Five-second rewind"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"></circle><path d="M10 9v5m0-8v.1"></path></svg></summary><p>Press the left arrow to rewind five seconds. Typing and modified arrow keys work as usual.</p></details></div><p id="video-rewind-status" role="status"></p></div></div></div></main>
 </div>
-<footer class="updates"><p id="update-status" role="status"></p><button id="copy-update-prompt" class="primary" hidden>Copy update prompt</button><button id="reload-superchrome" class="primary" hidden>Reload SuperChrome</button><ol id="update-steps" hidden><li>Paste the prompt into your AI assistant (Claude Code, Codex…).</li><li>When it's done, click back into Chrome. SuperChrome finishes updating by itself.</li><li>Refresh open websites.</li><li>Still on the old version? <a id="open-extensions" href="#">Open the extensions page</a> and click ↻ on SuperChrome.</li></ol><button id="check-updates">Check updates</button></footer><script src="labs-popup.js"></script><script src="ai-core.js"></script><script src="ai-providers.js"></script><script src="ai-popup.js"></script><script src="linkedin-dark-popup.js"></script><script src="gmail-popup.js"></script><script src="updates.js"></script><script src="youtube-focus-popup.js"></script><script src="youtube-popup.js"></script><script src="linkedin-popup.js"></script><script src="x-popup.js"></script><script src="instagram-popup.js"></script><script src="instagram-audio-popup.js"></script><script src="hide-popup.js"></script><script src="policy.js"></script><script src="tabs.js"></script><script src="video-rewind-popup.js"></script><script src="helper-setup.js"></script><script src="download-popup.js"></script><script src="video-download-popup.js"></script><script src="reel-popup.js"></script><script src="instagram-stats-popup.js"></script><script src="guard-popup.js"></script>
-<script src="ad-library-popup.js"></script></body></html>
+</section>
+
+<div hidden id="shared-tools">
+<section class="video-actions" id="reel-panel">
+<div class="row-btns"><button id="inspect">Show date &amp; views</button><button id="watch">Open in Watch</button></div>
+<p id="reel-status" role="status"></p>
+</section>
+<div id="rewind-control" class="tile">
+<label class="toggle"><span>Five-second rewind</span><input id="video-rewind-enabled" type="checkbox" disabled></label>
+<p class="d">Press the left arrow to rewind five seconds. Typing and modified arrow keys work as usual.</p>
+<p id="video-rewind-status" role="status"></p>
+</div>
+</div>
+</main>
+<script src="popup-ui.js"></script>
+<script src="labs-popup.js"></script>
+<script src="ai-core.js"></script>
+<script src="ai-providers.js"></script>
+<script src="ai-popup.js"></script>
+<script src="linkedin-dark-popup.js"></script>
+<script src="gmail-popup.js"></script>
+<script src="meet-popup.js"></script>
+<script src="updates.js"></script>
+<script src="youtube-focus-popup.js"></script>
+<script src="youtube-popup.js"></script>
+<script src="linkedin-popup.js"></script>
+<script src="x-popup.js"></script>
+<script src="instagram-popup.js"></script>
+<script src="instagram-audio-popup.js"></script>
+<script src="hide-popup.js"></script>
+<script src="policy.js"></script>
+<script src="tabs.js"></script>
+<script src="video-rewind-popup.js"></script>
+<script src="helper-setup.js"></script>
+<script src="download-popup.js"></script>
+<script src="video-download-popup.js"></script>
+<script src="reel-popup.js"></script>
+<script src="instagram-stats-popup.js"></script>
+<script src="guard-popup.js"></script>
+<script src="ad-library-popup.js"></script>
+</body>
+</html>

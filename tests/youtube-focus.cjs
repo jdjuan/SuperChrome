@@ -23,10 +23,10 @@ const fixture='<html><body><ytd-browse page-subtype="home">Home</ytd-browse><ytd
  const popup=new JSDOM(read('popup.html'),{runScripts:'outside-only'}),p=popup.window;let saved,fail=false,listener;
  p.chrome={storage:{local:{get:async defaults=>defaults,set:async value=>{if(fail)throw Error('offline');saved=JSON.parse(JSON.stringify(value));}},onChanged:{addListener:fn=>listener=fn}}};p.eval(read('youtube-focus-popup.js'));await tick();
  const mode=p.document.querySelector('#youtube-focus-mode'),custom=p.document.querySelector('#youtube-focus-custom'),feed=p.document.querySelector('#youtube-hide-feed'),master=p.document.querySelector('#youtube-focus-enabled');
- assert.equal(custom.hidden,true);p.document.querySelector('[data-youtube-mode=custom]').click();await tick();assert.equal(custom.hidden,false);
- feed.click();await tick();assert.equal(saved.youtubeFocus.feed,false);
- p.document.querySelector('[data-youtube-mode=simple]').click();await tick();assert.equal(saved.youtubeFocus.feed,false,'Simple retains custom choices');
- p.document.querySelector('[data-youtube-mode=custom]').click();await tick();assert.equal(feed.checked,false);
+ assert.equal(custom.hidden,false);for(const k of ['feed','shorts','related'])assert.equal(p.document.querySelector('#youtube-hide-'+k).checked,true,'simple shows every chip on');
+ feed.click();await tick();assert.equal(saved.youtubeFocus.feed,false);assert.equal(saved.youtubeFocus.mode,'custom','unchecking a chip switches to custom');assert.equal(feed.checked,false);
+ feed.click();await tick();assert.equal(saved.youtubeFocus.feed,true);assert.equal(saved.youtubeFocus.mode,'simple','all chips on is simple');
+ listener({youtubeFocus:{newValue:{enabled:true,mode:'simple',feed:false}}},'local');assert.equal(feed.checked,true,'simple hides all three even with an old custom choice');assert.equal(mode.value,'simple');
  fail=true;master.click();await tick();assert.equal(master.checked,true);assert.match(p.document.querySelector('#youtube-focus-status').textContent,/Could not save/);
  listener({youtubeFocus:{newValue:{enabled:false,mode:'custom',related:false}}},'local');assert.equal(master.checked,false);assert.equal(p.document.querySelector('#youtube-focus-options').hidden,true);assert.equal(p.document.querySelector('#youtube-hide-related').checked,false);popup.window.close();
  console.log('PASS: YouTube simple/custom/off, dynamic shelves, routes, player/search/subscriptions/chat preservation, storage race, popup persistence and failure rollback.');
