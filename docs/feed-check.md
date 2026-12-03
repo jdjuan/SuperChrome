@@ -18,7 +18,15 @@ says Home is hidden, it sets `data-superchrome-feed-health` on `<html>`:
 ## Steps
 
 Use Claude in Chrome (Juan's Chrome, already signed in, SuperChrome installed). Open one new tab
-and visit each page in turn:
+and visit each page in turn.
+
+**If Chrome is not open or Claude in Chrome does not respond** (tools missing, no connected
+browser, or errors after two attempts), do not skip the check. Delegate the whole check to a
+Codex agent through T3 `delegate_task`: call `orchestrator_capabilities` first and pick Codex's
+highest-quality model. Pass it this file's path and tell it to open Juan's Chrome itself (for
+example `open -a "Google Chrome"`, or its computer-control tools), then follow these steps with
+its own browser tools. Include its per-site results in the final report and say the check ran
+through Codex.
 
 | Site | URL | Focus script |
 | --- | --- | --- |
