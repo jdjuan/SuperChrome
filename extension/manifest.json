@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.32.4",
+  "version": "3.33.0",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -79,6 +79,7 @@
       "js": [
         "theme.js",
         "instagram-focus.js",
+        "feed-watch.js",
         "brand-icon.js",
         "instagram-images.js",
         "instagram-stats.js",
@@ -95,7 +96,8 @@
       ],
       "js": [
         "theme.js",
-        "x-focus.js"
+        "x-focus.js",
+        "feed-watch.js"
       ],
       "run_at": "document_start"
     },
@@ -117,7 +119,8 @@
       ],
       "js": [
         "theme.js",
-        "linkedin-focus.js"
+        "linkedin-focus.js",
+        "feed-watch.js"
       ],
       "run_at": "document_start",
       "css": [
@@ -189,7 +192,8 @@
         "https://m.youtube.com/*"
       ],
       "js": [
-        "youtube-focus.js"
+        "youtube-focus.js",
+        "feed-watch.js"
       ],
       "run_at": "document_start"
     },

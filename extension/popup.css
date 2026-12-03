@@ -239,3 +239,4 @@ body.update-only .finish-update{display:block;padding:24px}
 body.update-only #reload-superchrome{width:100%;min-height:52px;font-size:15px}
 
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.feed-health{color:var(--danger);background:var(--dangerwash);font-size:11.5px;line-height:1.45;font-weight:600;border-radius:8px;padding:7px 9px;margin-top:8px}
