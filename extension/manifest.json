@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.33.0",
+  "version": "3.33.2",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -148,6 +148,16 @@
         "linkedin-ai.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://meet.google.com/*"
+      ],
+      "js": [
+        "meet-audio-tap.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
     },
     {
       "matches": [

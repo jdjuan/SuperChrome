@@ -6,7 +6,7 @@
  //  - "part" restarts every 5 minutes, so the call is transcribed while it goes on;
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
  // Your microphone's activity is noted per second so the transcript knows which speaker is you.
- const SLICE_MS = 30 * 1000, PART_MS = 5 * 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012;
+ const SLICE_MS = 30 * 1000, PART_MS = 5 * 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '';
 
@@ -79,7 +79,9 @@
   close.addEventListener('click', () => { card.hidden = true; watchedCallId = ''; });
   view.addEventListener('click', () => { send({ type: 'openCall', callId: card.dataset.callId }); card.hidden = true; watchedCallId = ''; });
   return {
-   recording(resumed) { label.textContent = resumed ? 'Recording again (same transcript)' : 'Recording'; pill.hidden = !!call?.barHidden; card.hidden = true; },
+   recording(resumed) { label.textContent = resumed ? 'Recording again (same transcript)' : 'Recording'; label.title = ''; pill.hidden = !!call?.barHidden; card.hidden = true; },
+   // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
+   micOnly() { label.textContent = 'Recording only your microphone'; label.title = "SuperChrome can't hear the other people in this call. Reload the Meet tab to fix it."; pill.hidden = false; if (call) call.barHidden = false; },
    tick(ms) { time.textContent = clock(ms); },
    showPill() { if (call) { call.barHidden = false; pill.hidden = false; } },
    stopped() { pill.hidden = true; },
@@ -135,11 +137,11 @@
   const ctx = new AudioContext();
   ctx.resume().catch(() => {}); // Chrome may hold audio until the page was clicked; the watcher retries below
   const mix = ctx.createMediaStreamDestination();
-  const mixLevel = ctx.createAnalyser(), micLevel = ctx.createAnalyser();
-  mixLevel.fftSize = micLevel.fftSize = 1024;
+  const mixLevel = ctx.createAnalyser(), micLevel = ctx.createAnalyser(), othersLevel = ctx.createAnalyser();
+  mixLevel.fftSize = micLevel.fftSize = othersLevel.fftSize = 1024;
   const micGain = ctx.createGain(), others = ctx.createGain();
   micGain.connect(mix); micGain.connect(micLevel); micGain.connect(mixLevel);
-  others.connect(mix); others.connect(mixLevel);
+  others.connect(mix); others.connect(mixLevel); others.connect(othersLevel);
   let mic = null;
   try {
    // Meet already has microphone access on this page, so this asks for nothing new.
@@ -148,7 +150,7 @@
   } catch { /* no microphone: the others are still recorded */ }
   ui ??= makeUI();
   const id = reply.callId;
-  call = { id, code, ctx, mic, micGain, others, seen: new Set(), startedAt: Date.now() - offsetMs, micSeconds: new Set(), barHidden: false };
+  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), barHidden: false, warned: false };
   watchedCallId = id;
   const onPiece = async (piece, blob) => {
    const micSeconds = piece.track === 'part' && call?.id === id ? [...call.micSeconds] : [];
@@ -158,13 +160,16 @@
   call.part = recorder(mix.stream, 'part', onPiece);
   call.full = recorder(mix.stream, 'full', onPiece);
   // Measure speech four times a second: on the mix (to skip silent parts) and on your microphone (to find you).
-  const mixData = new Float32Array(1024), micData = new Float32Array(1024);
+  const mixData = new Float32Array(1024), micData = new Float32Array(1024), othersData = new Float32Array(1024);
   const rms = (analyser, data) => { analyser.getFloatTimeDomainData(data); let sum = 0; for (const v of data) sum += v * v; return Math.sqrt(sum / data.length); };
   call.meter = setInterval(() => {
    if (!call) return;
    if (rms(mixLevel, mixData) > VOICE_LEVEL) { call.part.voicedMs += 250; call.full.voicedMs += 250; }
    if (!micMuted() && rms(micLevel, micData) > VOICE_LEVEL) call.micSeconds.add(Math.floor((Date.now() - call.startedAt) / 1000));
    ui.tick(Date.now() - call.startedAt);
+   if (!call.heardOthers && rms(othersLevel, othersData) > VOICE_LEVEL) call.heardOthers = true;
+   // Others are in the call but not a sound of theirs has reached the recording: say so while it can still be fixed.
+   if (!call.warned && !call.heardOthers && Date.now() - call.joinedAt > OTHERS_MS && othersPresent()) { call.warned = true; ui.micOnly(); }
   }, 250);
   attachRemoteAudio();
   call.part.start(Number(reply.seg) || 0, offsetMs);
@@ -173,16 +178,27 @@
   ui.recording(reply.resumed);
  }
 
- // Meet plays each remote participant through an <audio> element. Mix every live track in.
+ // Someone else is in the call: Meet shows more than one participant tile.
+ const othersPresent = () => document.querySelectorAll('[data-participant-id]').length > 1;
+
+ // The other people's audio, from the hidden <audio> elements meet-audio-tap.js keeps in the page.
+ // What Meet plays to your speakers ("output") is exactly what you hear, so once there is one it is the only
+ // source; incoming call tracks and any <audio> element Meet itself uses are the fallback. Each track mixes in once.
  function attachRemoteAudio() {
   if (!call) return;
-  for (const element of document.querySelectorAll('audio')) {
+  const elements = [...document.querySelectorAll('audio')];
+  const outputs = elements.filter(element => element.dataset.superchromeRemote === 'output');
+  if (outputs.length) for (const [id, source] of call.sources) if (!source.output) { try { source.node.disconnect(); } catch { /* already gone */ } call.sources.delete(id); }
+  for (const element of outputs.length ? outputs : elements) {
    const stream = element.srcObject;
    if (!stream || typeof stream.getAudioTracks !== 'function') continue;
    for (const track of stream.getAudioTracks()) {
-    if (call.seen.has(track.id) || track.readyState !== 'live') continue;
-    call.seen.add(track.id);
-    try { call.ctx.createMediaStreamSource(new MediaStream([track])).connect(call.others); } catch { /* skip that track */ }
+    if (call.sources.has(track.id) || track.readyState !== 'live') continue;
+    try {
+     const node = call.ctx.createMediaStreamSource(new MediaStream([track]));
+     node.connect(call.others);
+     call.sources.set(track.id, { node, output: element.dataset.superchromeRemote === 'output' });
+    } catch { /* skip that track */ }
    }
   }
  }

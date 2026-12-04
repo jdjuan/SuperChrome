@@ -192,6 +192,25 @@ const T = tctx.SuperChromeCallText;
  assert.ok(manifest.permissions.includes('notifications') && manifest.permissions.includes('unlimitedStorage'));
  assert.ok(manifest.optional_host_permissions.includes('https://ai-gateway.vercel.sh/*'));
  assert.ok(manifest.content_scripts.some(c => c.matches.includes('https://meet.google.com/*') && c.js.includes('meet-recorder.js')));
+ // The audio of the other people is caught from Meet's own call connection, not from its page.
+ assert.ok(manifest.content_scripts.some(c => c.matches.includes('https://meet.google.com/*') && c.js.includes('meet-audio-tap.js') && c.world === 'MAIN' && c.run_at === 'document_start'));
+ {
+  const page = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' }).window;
+  class Track { constructor(id, kind) { this.id = id; this.kind = kind; this.listeners = {}; } addEventListener(t, f) { this.listeners[t] = f; } }
+  class PC { constructor(config) { this.config = config; this.listeners = []; } addEventListener(t, f) { if (t === 'track') this.listeners.push(f); } getReceivers() { return []; } static generateCertificate() { return 'cert'; } }
+  page.RTCPeerConnection = PC; page.MediaStream = class { constructor(tracks) { this.tracks = tracks; } };
+  page.HTMLMediaElement.prototype.play = () => Promise.resolve();
+  page.eval(read('meet-audio-tap.js'));
+  const pc = new page.RTCPeerConnection({ iceServers: [] });
+  assert.ok(pc instanceof PC, 'Meet still gets a real peer connection'); assert.equal(page.RTCPeerConnection.generateCertificate(), 'cert');
+  const voice = new Track('voice-1', 'audio');
+  for (const track of [voice, new Track('video-1', 'video'), voice]) pc.listeners.forEach(f => f({ track }));
+  const kept = [...page.document.querySelectorAll('superchrome-meet-audio audio')];
+  assert.equal(kept.length, 1, 'one hidden element per incoming audio track');
+  assert.equal(kept[0].muted, true, 'never played twice'); assert.equal(kept[0].srcObject.tracks[0], voice);
+  voice.listeners.ended();
+  assert.equal(page.document.querySelectorAll('superchrome-meet-audio audio').length, 0, 'ended tracks are let go');
+ }
  assert.ok(fs.existsSync(path.join(dir, 'icons/apps/meet.svg')));
  console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup).');
  process.exit(0);
