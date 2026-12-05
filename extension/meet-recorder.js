@@ -29,6 +29,8 @@
    // "Ana Pérez (Presentation)" is Ana's shared screen.
    const wave = tile.querySelector('[jsname="QgSmzd"]'), name = tile.querySelector('span.notranslate')?.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim().slice(0, 60);
    if (name) state.people.add(name);
+   // Only your own tile has "Backgrounds and effects" and "Reframe"; their icon names are the same in every language.
+   if (name && [...tile.querySelectorAll('i')].some(i => /^(visual_effects|frame_person)$/.test(i.textContent.trim()))) state.selfName = name;
    if (!wave || !name) continue;
    if (wave.classList.contains(SILENT)) state.sawSilent = true;
    else names.add(name);
@@ -170,14 +172,14 @@
   } catch { /* no microphone: the others are still recorded */ }
   ui ??= makeUI();
   const id = reply.callId;
-  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), speech: new Map(), people: new Set(), sawSilent: false, barHidden: false, warned: false };
+  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false, barHidden: false, warned: false };
   watchedCallId = id;
   const onPiece = async (piece, blob) => {
    const mine = piece.track === 'part' && call?.id === id;
    const micSeconds = mine ? [...call.micSeconds] : [];
    const speech = mine ? Object.fromEntries([...call.speech].map(([name, secs]) => [name, [...secs]])) : {};
    if (mine) { call.micSeconds.clear(); call.speech.clear(); }
-   return send({ type: 'meetPiece', callId: id, ...piece, micSeconds, speech, people: mine ? [...call.people] : [], mime: MIME || blob.type, data: await base64(blob) });
+   return send({ type: 'meetPiece', callId: id, ...piece, micSeconds, speech, people: mine ? [...call.people] : [], selfName: mine ? call.selfName : '', mime: MIME || blob.type, data: await base64(blob) });
   };
   call.part = recorder(mix.stream, 'part', onPiece);
   call.full = recorder(mix.stream, 'full', onPiece);

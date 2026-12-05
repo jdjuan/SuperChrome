@@ -83,7 +83,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  vm.createContext(context); vm.runInContext(read('calls-background.js'), context);
  const ask = (message, sender = { tab: { id: 7 } }) => new Promise(r => handlers[0](message, sender, r));
  const audio = text => Buffer.from(text).toString('base64');
- const piece = (track, seg, n, final, text, extra = {}) => ask({ type: 'meetPiece', callId: extra.callId || 'call-1', track, seg, n, startMs: extra.startMs || 0, voicedMs: extra.voicedMs ?? 5000, final, mime: 'audio/webm', data: audio(text), micSeconds: extra.micSeconds || [] });
+ const piece = (track, seg, n, final, text, extra = {}) => ask({ type: 'meetPiece', callId: extra.callId || 'call-1', track, seg, n, startMs: extra.startMs || 0, voicedMs: extra.voicedMs ?? 5000, final, mime: 'audio/webm', data: audio(text), micSeconds: extra.micSeconds || [], people: extra.people || [], selfName: extra.selfName || '' });
 
  assert.equal(handlers[0]({ type: 'meetStart' }, {}, () => {}), undefined, 'page messages must come from a tab');
  assert.deepEqual(plain(await ask({ type: 'meetStart', title: 'Lead call', code: 'abc-defg-hij' })), { ok: true, callId: 'call-1', seg: 0, session: 0, offsetMs: 0 });
@@ -93,7 +93,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // During the call: a finished 5-minute part is transcribed right away (diarized), the full recording waits.
  answer = () => said(['speaker_0', 1, 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.'], ['speaker_1', 3, 'Hola Juan, mucho gusto.']);
  await piece('full', 0, 0, false, 'full-a');
- await piece('part', 0, 0, true, 'part-0', { micSeconds: [1, 2, 3, 4, 5] });
+ await piece('part', 0, 0, true, 'part-0', { micSeconds: [1, 2, 3, 4, 5], people: ['Juan Herrera', 'Patricia Gómez'], selfName: 'Juan Herrera' });
  await settle();
  assert.equal(requests.length, 1);
  assert.equal(requests[0].url, 'https://ai-gateway.vercel.sh/v4/ai/transcription-model');
@@ -103,6 +103,9 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  let call = db.calls.get('call-1');
  assert.equal(call.status, 'recording');
  assert.deepEqual(plain(call.turns.map(t => [T.nameOf(call, t.speaker), t.text])), [['You', 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.'], ['Other speaker', 'Hola Juan, mucho gusto.']], 'live text: you or someone else');
+ // Your own tile tells SuperChrome your name, even while muted: the call is named after the others.
+ assert.equal(T.titleOf(db.calls.get('call-1')), 'Lead call'); assert.equal(T.withWhom(db.calls.get('call-1')), 'Patricia');
+ assert.equal(storage.meetSelfName, 'Juan Herrera', 'your name is remembered for the next calls');
  // Screenshots are stored with the call while it is recorded; nothing is downloaded yet.
  await ask({ type: 'meetShot', callId: 'call-1', t: 60000, data: audio('jpeg-1') });
  assert.equal(db.shots.size, 1); assert.equal(db.calls.get('call-1').shotCount, 1); assert.equal(downloads.length, 0, 'no download bubble during the call');

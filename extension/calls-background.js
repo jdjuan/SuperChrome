@@ -227,7 +227,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
  }
 
  async function piece(message) {
-  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech, people } = message;
+  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech, people, selfName } = message;
   if (!['part', 'full'].includes(track) || !Number.isInteger(seg) || !Number.isInteger(n)) return;
   const stored = await serial('data', callId, async () => {
    const call = await S.get('calls', callId);
@@ -244,7 +244,9 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    }
    // Everyone Meet showed a tile for, in order of first appearance.
    const joined = [...new Set([...(call.people || []), ...(Array.isArray(people) ? people.map(p => String(p).trim().slice(0, 60)).filter(Boolean) : [])])].slice(0, 50);
-   await S.put('calls', { ...call, people: joined, lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
+   const self = String(selfName || '').trim().slice(0, 60);
+   if (self && self !== call.selfName) chrome.storage.local.set({ meetSelfName: self }).catch?.(() => {});
+   await S.put('calls', { ...call, people: joined, ...(self && { selfName: self }), lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
    return true;
   });
   if (stored && final && track === 'part') process(callId);
@@ -287,7 +289,13 @@ importScripts('calls-store.js', 'calls-transcribe.js');
   async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
   async meetDiscard(message) { await S.removeCall(message.callId); badge(); return { ok: true }; },
   async openCall(message) { await chrome.tabs.create({ url: chrome.runtime.getURL('calls.html' + (message.callId ? '#' + message.callId : '')) }); return { ok: true }; },
-  async callsList() { await sweep(); return { ok: true, calls: (await S.listCalls()).map(c => ({ ...c, live: progressOf(c), label: T.titleOf(c), with: T.withWhom(c) })) }; },
+  async callsList() {
+   await sweep();
+   // Calls from before your name was known still leave you out of their names.
+   const { meetSelfName = '' } = await chrome.storage.local.get({ meetSelfName: '' });
+   const calls = (await S.listCalls()).map(c => (meetSelfName && !c.selfName ? { ...c, selfName: meetSelfName } : c));
+   return { ok: true, calls: calls.map(c => ({ ...c, live: progressOf(c), label: T.titleOf(c), with: T.withWhom(c) })) };
+  },
   async callsSeen() {
    for (const call of await S.listCalls()) if ((call.status === 'ready' || call.status === 'error') && !call.seen) await updateCall(call.id, () => ({ seen: true }));
    badge();
