@@ -1,12 +1,12 @@
-importScripts('calls-store.js', 'calls-transcribe.js');
+importScripts('calls-store.js', 'calls-transcribe.js', 'calls-suggest.js');
 (() => {
  // Google Meet call recorder, background side. meet-recorder.js sends 30-second audio pieces of the
  // call (your microphone and everyone else mixed) in two recordings:
- //  - "part": restarts every 5 minutes. Each part is transcribed during the call, for progress and as a backup.
+ //  - "part": restarts every 2 minutes. Each part is transcribed during the call, for progress and as a backup.
  //  - "full": one continuous recording per session. When the call ends it is transcribed in one request,
  //    which keeps the speakers consistent from start to end (diarization). That becomes the transcript.
  // Transcription: Vercel AI Gateway with ElevenLabs Scribe v2, called straight from this browser.
- const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText;
+ const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText, G = globalThis.SuperChromeCallSuggest;
  const GATEWAY = 'https://ai-gateway.vercel.sh/v4/ai/transcription-model', MODEL = 'elevenlabs/scribe-v2';
  const MIN_VOICE_MS = 1500; // a part with less speech than this is silence and is never sent
  const STALE_MS = 3 * 60 * 1000; // no audio for this long while "recording" means the tab went away
@@ -121,7 +121,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    const { aiKeys, meetLanguage } = await settings();
    const key = aiKeys.gateway;
    let blocked = '';
-   // 1. 5-minute parts, during and after the call.
+   // 1. 2-minute parts, during and after the call (each one also triggers a suggestion check).
    for (const part of (await S.parts(callId)).filter(p => p.track === 'part')) {
     if (!part.done || part.status !== 'pending' || blocked) continue;
     if ((part.voicedMs || 0) < MIN_VOICE_MS) { await S.put('parts', { ...part, status: 'silent', lines: [] }); continue; }
@@ -142,6 +142,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    const partNames = () => T.nameSpeakers(partLines, call.micSeconds, call.speech, 'Other speaker');
    if (call.status === 'recording') {
     await updateCall(callId, c => c.status === 'recording' ? { turns: T.merge(partLines), defaultNames: partNames(), you: T.findYou(partLines, call.micSeconds), final: false } : {});
+    suggest(callId).catch(() => {}); // never holds up the transcript
     return;
    }
    if (call.status !== 'transcribing') return;
@@ -203,6 +204,41 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    await S.put('shots', { key: S.shotKey(call.id, t), callId: call.id, t, blob: new Blob([bytes(message.data)], { type: 'image/jpeg' }), saved: false });
    await S.put('calls', { ...call, shotCount: (call.shotCount || 0) + 1 });
   });
+ }
+
+ // ---- suggestions during the call -------------------------------------------------------------------
+ // The playbooks: Juan's private file next to the extension (never in a release) plus what the user wrote in Call playbooks.
+ async function playbooks() {
+  const { meetPlaybooks = '' } = await chrome.storage.local.get({ meetPlaybooks: '' });
+  let file = '';
+  try { const response = await fetch(chrome.runtime.getURL('private/call-playbooks.md')); if (response.ok) file = await response.text(); } catch { /* no private file */ }
+  return [file, meetPlaybooks].filter(text => text.trim()).join('\n\n');
+ }
+ const suggesting = new Set();
+ async function suggest(callId) {
+  if (suggesting.has(callId)) return;
+  suggesting.add(callId);
+  try {
+   const { meetSuggest = true, aiKeys = {}, meetSelfName = '' } = await chrome.storage.local.get({ meetSuggest: true, aiKeys: {}, meetSelfName: '' });
+   let call = await S.get('calls', callId);
+   if (!meetSuggest || !aiKeys.gateway || !call || call.status !== 'recording') return;
+   if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
+   const { total, ready } = G.due(call);
+   if (!ready) return;
+   let answer;
+   try {
+    const response = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
+     method: 'POST', headers: { authorization: 'Bearer ' + aiKeys.gateway, 'content-type': 'application/json' },
+     body: JSON.stringify(G.request(call, T, await playbooks()))
+    });
+    if (!response.ok) return; // a missed check is fine; the next one comes in 2 minutes
+    answer = (await response.json())?.choices?.[0]?.message?.content;
+   } catch { return; }
+   const { show, playbook } = G.parse(answer, call);
+   const t = Date.now() - call.startedAt;
+   const updated = await updateCall(callId, c => ({ suggestWords: total, ...(playbook && { playbook }), ...(show && { suggestions: [...(c.suggestions || []), { t, ...show }] }) }));
+   if (show && updated?.status === 'recording' && updated.tabId != null) chrome.tabs.sendMessage(updated.tabId, { type: 'meetSuggestion', callId, ...show })?.catch?.(() => {});
+  } finally { suggesting.delete(callId); }
  }
 
  async function end(callId) {
@@ -333,5 +369,5 @@ importScripts('calls-store.js', 'calls-transcribe.js');
  });
  chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
  badge();
- globalThis.SuperChromeCallsBackground = { handlers, process, end, sweep, progressOf, saveShots, folderOf };
+ globalThis.SuperChromeCallsBackground = { handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks };
 })();

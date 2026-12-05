@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Call playbooks · SuperChrome</title>
+<style>
+:root{color-scheme:light;--bg:#f2f5fa;--surface:#fff;--text:#18243a;--muted:#52617a;--line:#ccd5e3;--accent:#254fd1;--wash:#e7eefc;--control:#fff;--ok:#0b7a43}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#131c2d;--surface:#1c2940;--text:#eef3ff;--muted:#b9c6dd;--line:#495c7a;--accent:#aec3ff;--wash:#2a3d61;--control:#22324c;--ok:#8fe0b0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;align-items:center;gap:10px;margin:0 0 6px}header img{width:28px;height:28px}h1{font-size:22px;margin:0;letter-spacing:-.6px}
+.lead{color:var(--muted);margin:0 0 18px;max-width:640px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 16px}
+h2{font-size:15px;margin:0 0 4px}section p{margin:0 0 10px;color:var(--muted);font-size:13px}
+textarea,pre{width:100%;margin:0;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--text);background:var(--control);border:1px solid var(--line);border-radius:10px;padding:12px}
+textarea{min-height:320px;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#saved{display:block;min-height:1.5em;margin-top:6px;font-size:12px;font-weight:650;color:var(--ok)}
+code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
+</style></head>
+<body>
+<main>
+<header><img src="icons/apps/meet.svg" alt=""><h1>Call playbooks</h1></header>
+<p class="lead">During a recorded Meet call, SuperChrome picks the playbook that matches the call and uses it to suggest what to ask, clarify or confirm. One playbook per kind of call: what it's for, what to cover and the facts it can use. Calls with no matching playbook still get suggestions, only stricter ones.</p>
+<section id="file-box" hidden>
+<h2>From your SuperChrome folder</h2>
+<p>Read from <code>extension/private/call-playbooks.md</code>, which stays on this computer and is never part of a release. Edit that file to change these.</p>
+<pre id="file"></pre>
+</section>
+<section>
+<h2>Your playbooks</h2>
+<p>Write one per kind of call. Start each with <code>## Playbook: name</code>, then a "Use when:" line and what to cover. Saved in this browser as you type.</p>
+<textarea id="own" spellcheck="true" aria-label="Your playbooks" placeholder="## Playbook: Sales call&#10;Use when: a new lead asks about my service.&#10;Cover: their situation, what they tried, what success looks like, who decides, next step with a date.&#10;Facts: prices, guarantee, what's included."></textarea>
+<span id="saved" role="status"></span>
+</section>
+</main>
+<script src="playbooks.js"></script>
+</body></html>

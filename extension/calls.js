@@ -83,7 +83,7 @@
   // Where it stands, in one line (and a bar while transcribing).
   if (call.status !== 'ready') {
    const state = el('div', { className: 'state ' + call.status });
-   if (call.status === 'recording') state.append(el('strong', { textContent: 'Recording now' }), el('p', { textContent: 'Every 5 minutes the text below grows. The final transcript, with each speaker told apart, is made when the call ends.' }));
+   if (call.status === 'recording') state.append(el('strong', { textContent: 'Recording now' }), el('p', { textContent: 'Every 2 minutes the text below grows. The final transcript, with each speaker told apart, is made when the call ends.' }));
    if (call.status === 'transcribing') {
     const fill = el('i'); fill.style.width = (call.live?.percent ?? 0) + '%';
     state.append(el('strong', { textContent: `Transcribing · ${call.live?.percent ?? 0}%` }), el('div', { className: 'track' }, fill), el('p', { textContent: call.live?.etaMs > 4000 ? `About ${Math.max(1, Math.round(call.live.etaMs / 10000) * 10)} seconds left.` : 'Almost done…' }));
@@ -93,9 +93,12 @@
   }
   detail.append(el('div', { className: 'actions' }, download, copy, retry, remove), speakerChips(call));
 
-  // Screenshots sit in the transcript at the moment they were taken.
-  const shots = await S.shots(call.id);
+  // Screenshots and suggestions sit in the transcript at the moment they came.
+  const shots = [...(await S.shots(call.id)), ...(call.suggestions || []).map(s => ({ ...s, hint: true }))].sort((a, b) => a.t - b.t);
+  const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm' };
+  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `Suggested at ${T.clock(s.t)} · ${KIND[s.kind] || 'Suggestion'}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null);
   const picture = shot => {
+   if (shot.hint) return hint(shot);
    const url = URL.createObjectURL(shot.blob);
    return el('figure', { className: 'shot' }, el('a', { href: url, target: '_blank', title: 'Open full size' }, el('img', { src: url, alt: `Screenshot of the call at ${T.clock(shot.t)}`, loading: 'lazy' })), el('figcaption', { textContent: `Screenshot · ${T.clock(shot.t)}` }));
   };
@@ -131,7 +134,7 @@
  let painted = '';
  async function paint(force) {
   const call = calls.find(c => c.id === selected);
-  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people])) + selected + editing;
+  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people, c.suggestions?.length])) + selected + editing;
   if (!force && signature === painted) return;
   painted = signature;
   renderList(); await renderDetail();

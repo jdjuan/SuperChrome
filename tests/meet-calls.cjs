@@ -60,12 +60,15 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   removeCall: async id => { for (const s of ['pieces', 'parts', 'shots']) for (const [k, v] of db[s]) if (v.callId === id) db[s].delete(k); db.calls.delete(id); }
  };
  let storage = { meetRecord: true, meetLanguage: 'es', aiKeys: { gateway: 'vck-test' } };
+ const chats = []; let chatAnswer = '{"suggest":false}';
  const handlers = [], requests = [], notices = [], removedListeners = [], tabMessages = [], badges = [];
  let answer = () => said(['speaker_0', 0, 'Hola.']);
  const context = {
   console, Blob, atob, btoa, structuredClone, setTimeout, setInterval: () => 0, crypto: { randomUUID: () => 'call-1' },
-  importScripts: () => { context.SuperChromeCalls = store; context.SuperChromeCallText = T; },
+  importScripts: () => { context.SuperChromeCalls = store; context.SuperChromeCallText = T; vm.runInContext(read('calls-suggest.js'), context); },
   fetch: async (url, options) => {
+   if (String(url).startsWith('chrome-extension://')) return { ok: false, text: async () => '' }; // no private playbooks file
+   if (String(url).endsWith('/v1/chat/completions')) { chats.push({ url, body: JSON.parse(options.body) }); return { ok: true, json: async () => ({ choices: [{ message: { content: chatAnswer } }] }) }; }
    const body = JSON.parse(options.body);
    requests.push({ url, headers: options.headers, body, audio: Buffer.from(body.audio, 'base64').toString() });
    const result = answer(requests.at(-1));
@@ -103,6 +106,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  let call = db.calls.get('call-1');
  assert.equal(call.status, 'recording');
  assert.deepEqual(plain(call.turns.map(t => [T.nameOf(call, t.speaker), t.text])), [['You', 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.'], ['Other speaker', 'Hola Juan, mucho gusto.']], 'live text: you or someone else');
+ assert.equal(chats.length, 0, 'too little talk yet: no suggestion check');
  // Your own tile tells SuperChrome your name, even while muted: the call is named after the others.
  assert.equal(T.titleOf(db.calls.get('call-1')), 'Lead call'); assert.equal(T.withWhom(db.calls.get('call-1')), 'Patricia');
  assert.equal(storage.meetSelfName, 'Juan Herrera', 'your name is remembered for the next calls');
@@ -176,6 +180,31 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // Discarding removes everything; no key or recording off means nothing starts.
  await ask({ type: 'meetDiscard', callId: 'call-2' });
  assert.equal(db.calls.has('call-2'), false); assert.equal([...db.pieces.values()].some(p => p.callId === 'call-2'), false);
+ // Suggestions: with enough new talk, one check with the playbooks; shown in the Meet tab and kept with the call.
+ const G = context.SuperChromeCallSuggest;
+ storage.meetPlaybooks = '## Playbook: Sales\nUse when: a lead asks about the service.';
+ await ask({ type: 'meetStart', title: 'Meet', code: 'sug-gest-ion' });
+ const live = db.calls.get('call-2');
+ db.calls.set('call-2', { ...live, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'queremos empezar pronto con las redes '.repeat(12) }], defaultNames: { 'p0:speaker_1': 'Patricia Gómez' }, people: ['Patricia Gómez'] });
+ chatAnswer = 'Sure: {"playbook":"Sales","suggest":true,"kind":"clarify","text":"Pregunta qué fecha es pronto para ellos","why":"Dijo pronto sin fecha","confidence":0.9}';
+ await context.SuperChromeCallsBackground.suggest('call-2');
+ assert.equal(chats.length, 1); assert.equal(chats[0].body.model, 'anthropic/claude-haiku-5.5');
+ assert.match(chats[0].body.messages[1].content, /Playbook: Sales/); assert.match(chats[0].body.messages[1].content, /Patricia Gómez: queremos/);
+ call = db.calls.get('call-2');
+ assert.equal(call.playbook, 'Sales'); assert.deepEqual(plain(call.suggestions.map(x => [x.kind, x.text])), [['clarify', 'Pregunta qué fecha es pronto para ellos']]);
+ assert.equal(tabMessages.at(-1).type, 'meetSuggestion'); assert.equal(tabMessages.at(-1).text, 'Pregunta qué fecha es pronto para ellos');
+ await context.SuperChromeCallsBackground.suggest('call-2');
+ assert.equal(chats.length, 1, 'nothing new said: no second check');
+ // The model's answer: nothing unless it is confident and new.
+ assert.equal(G.parse('{"suggest":false}', call).show, null);
+ assert.equal(G.parse('{"suggest":true,"kind":"ask","text":"Ask the budget","confidence":0.5}', call).show, null, 'low confidence');
+ assert.equal(G.parse('{"suggest":true,"kind":"ask","text":"Pregunta qué fecha es pronto para ellos.","confidence":0.95}', call).show, null, 'a repeat');
+ assert.equal(G.parse('not json', call).show, null);
+ assert.deepEqual(plain(G.parse('{"suggest":true,"kind":"weird","text":"Ask the budget","why":"","confidence":0.8,"playbook":null}', call)), { show: { kind: 'ask', text: 'Ask the budget', why: '' }, playbook: null });
+ storage.meetSuggest = false; db.calls.set('call-2', { ...db.calls.get('call-2'), suggestWords: 0 });
+ await context.SuperChromeCallsBackground.suggest('call-2');
+ assert.equal(chats.length, 1, 'switched off: no check');
+ await ask({ type: 'meetDiscard', callId: 'call-2' });
  storage.aiKeys = {};
  assert.equal((await ask({ type: 'meetStart', title: 'x' })).ok, false);
 

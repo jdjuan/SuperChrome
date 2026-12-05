@@ -7,3 +7,6 @@ __pycache__/
 
 work/
 design-explorations/
+
+# Juan's private call playbooks: local only, never released
+extension/private/

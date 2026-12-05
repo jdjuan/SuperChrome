@@ -5,7 +5,7 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,'extension/manifest.jso
 const version=manifest.version;
 if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('Use a three-part release version');
 const stage=fs.mkdtempSync(path.join(root,'work/package-')),ext=path.join(stage,'SuperChrome');
-fs.cpSync(path.join(root,'extension'),ext,{recursive:true});
+fs.cpSync(path.join(root,'extension'),ext,{recursive:true,filter:src=>!src.startsWith(path.join(root,'extension','private'))});
 const ctx={};vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(root,'extension/helper-setup.js'),'utf8'),ctx);
 fs.mkdirSync(path.join(ext,'helper'));fs.writeFileSync(path.join(ext,'helper/host.py'),ctx.superChromeHelperSource);
 const {JSDOM}=require('jsdom');
