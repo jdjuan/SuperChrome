@@ -56,19 +56,38 @@
 
  // Which speaker is you: the one who talks while your microphone is active.
  // micSeconds holds the call seconds (from the start of the call) where your microphone heard speech.
- // Returns default names: "You" for that speaker, "Speaker 1", "Speaker 2"… for the rest, in order of appearance.
- function nameSpeakers(lines, micSeconds) {
+ const secondsOf = line => { const out = []; for (let sec = Math.floor(line.t / 1000); sec <= Math.floor(line.end / 1000); sec++) out.push(sec); return out; };
+ function findYou(lines, micSeconds) {
   const mic = new Set(micSeconds || []), stats = new Map();
   for (const line of lines) {
-   const s = stats.get(line.speaker) || { total: 0, onMic: 0, first: line.t };
-   for (let sec = Math.floor(line.t / 1000); sec <= Math.floor(line.end / 1000); sec++) { s.total++; if (mic.has(sec)) s.onMic++; }
+   const s = stats.get(line.speaker) || { total: 0, onMic: 0 };
+   for (const sec of secondsOf(line)) { s.total++; if (mic.has(sec)) s.onMic++; }
    stats.set(line.speaker, s);
   }
   let you = null, best = 0.5;
   for (const [id, s] of stats) { const ratio = s.onMic / Math.max(1, s.total); if (s.total >= 5 && ratio > best) { best = ratio; you = id; } }
-  const names = {};
+  return you;
+ }
+
+ // Real names: speech holds, per participant name, the call seconds where Meet showed them talking.
+ // Each speaker gets the name that talked most during their lines, if it covers enough of them. A name is
+ // used once per recording (ids "s0:speaker_1", "p3:speaker_0"… are numbered per recording).
+ // The rest: "You" for your microphone's speaker, then "Speaker 1", "Speaker 2"… (or fallback) in order of appearance.
+ function nameSpeakers(lines, micSeconds, speech, fallback) {
+  const you = findYou(lines, micSeconds), talk = Object.entries(speech || {}).map(([name, secs]) => [name, new Set(secs)]);
+  const stats = new Map();
+  for (const line of lines) {
+   const s = stats.get(line.speaker) || { total: 0, first: line.t, hits: new Map() };
+   for (const sec of secondsOf(line)) { s.total++; for (const [name, secs] of talk) if (secs.has(sec)) s.hits.set(name, (s.hits.get(name) || 0) + 1); }
+   stats.set(line.speaker, s);
+  }
+  const candidates = [];
+  for (const [id, s] of stats) for (const [name, hits] of s.hits) if (hits >= 3 && hits / s.total >= 0.3) candidates.push({ id, name, score: hits / s.total, hits });
+  candidates.sort((a, b) => b.score - a.score || b.hits - a.hits);
+  const names = {}, used = new Set(), group = id => id.split(':')[0];
+  for (const c of candidates) if (!names[c.id] && !used.has(group(c.id) + '|' + c.name)) { names[c.id] = c.name; used.add(group(c.id) + '|' + c.name); }
   let n = 0;
-  for (const [id] of [...stats].sort((a, b) => a[1].first - b[1].first)) names[id] = id === you ? 'You' : `Speaker ${++n}`;
+  for (const [id] of [...stats].sort((a, b) => a[1].first - b[1].first)) if (!names[id]) names[id] = id === you ? 'You' : fallback || `Speaker ${++n}`;
   return names;
  }
 
@@ -92,5 +111,5 @@
   return head + '\n\n' + body.join('\n\n') + '\n';
  }
 
- globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, nameSpeakers, toText, clock, gapBefore, gapLabel, nameOf };
+ globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, nameSpeakers, toText, clock, gapBefore, gapLabel, nameOf };
 })();

@@ -32,10 +32,11 @@
   }
  }
 
- // Each speaker keeps a color; "You" is always the first color.
+ // Each speaker keeps a color; your own speaker is always the first color.
  function speakerOrder(call) {
   const order = [...new Set((call.turns || []).map(t => t.speaker))];
-  return order.sort((a, b) => (T.nameOf(call, b) === 'You') - (T.nameOf(call, a) === 'You'));
+  const isYou = id => call.you ? id === call.you : T.nameOf(call, id) === 'You';
+  return order.sort((a, b) => isYou(b) - isYou(a));
  }
 
  function speakerChips(call) {

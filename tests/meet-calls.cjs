@@ -27,6 +27,10 @@ const T = tctx.SuperChromeCallText;
  // You are the speaker who talks while your microphone hears speech.
  const names = T.nameSpeakers([{ speaker: 'x', t: 0, end: 9000 }, { speaker: 'me', t: 10000, end: 19000 }, { speaker: 'y', t: 20000, end: 29000 }], [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
  assert.deepEqual(plain(names), { x: 'Speaker 1', me: 'You', y: 'Speaker 2' });
+// Real names from who Meet showed as talking; a speaker Meet never showed keeps a numbered name.
+const real = T.nameSpeakers([{ speaker: 's0:x', t: 0, end: 9000 }, { speaker: 's0:me', t: 10000, end: 19000 }, { speaker: 's0:y', t: 20000, end: 29000 }], [10, 11, 12, 13, 14, 15, 16, 17, 18, 19], { 'Ana Pérez': [1, 2, 3, 4, 5, 6], 'Juan Herrera': [10, 11, 12, 13, 14, 15, 16] });
+assert.deepEqual(plain(real), { 's0:x': 'Ana Pérez', 's0:me': 'Juan Herrera', 's0:y': 'Speaker 1' });
+assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { speaker: 's0:b', t: 10000, end: 19000 }], [], { 'Ana Pérez': [1, 2, 3, 4, 5, 6, 11, 12, 13, 14] })), { 's0:a': 'Ana Pérez', 's0:b': 'Speaker 1' }, 'a name is used once per recording');
  const call = { title: 'Valentina', startedAt: Date.UTC(2026, 11, 2, 20), endedAt: Date.UTC(2026, 11, 2, 20, 37, 48), defaultNames: names, names: { x: 'Valentina' },
   turns: [{ t: 0, end: 9000, speaker: 'x', text: 'Hola.' }, { t: 600000, end: 601000, speaker: 'me', text: 'Perdón, se cerró.' }] };
  const text = T.toText(call);

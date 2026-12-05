@@ -138,10 +138,10 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    if (!call) return;
    const parts = (await S.parts(callId)).filter(p => p.track === 'part');
    const partLines = parts.flatMap(p => p.lines || []);
-   // Before the final pass, speakers are only "You" or "Other speaker" (each part numbers its speakers on its own).
-   const partNames = () => { const names = T.nameSpeakers(partLines, call.micSeconds); for (const id in names) if (names[id] !== 'You') names[id] = 'Other speaker'; return names; };
+   // Before the final pass, speakers Meet didn't show as talking are "Other speaker" (each part numbers its speakers on its own).
+   const partNames = () => T.nameSpeakers(partLines, call.micSeconds, call.speech, 'Other speaker');
    if (call.status === 'recording') {
-    await updateCall(callId, c => c.status === 'recording' ? { turns: T.merge(partLines), defaultNames: partNames(), final: false } : {});
+    await updateCall(callId, c => c.status === 'recording' ? { turns: T.merge(partLines), defaultNames: partNames(), you: T.findYou(partLines, call.micSeconds), final: false } : {});
     return;
    }
    if (call.status !== 'transcribing') return;
@@ -169,7 +169,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    const failedParts = parts.filter(p => p.status === 'error').length;
    const status = final || (!finalError && !failedParts) ? 'ready' : 'error';
    const updated = await updateCall(callId, () => ({
-    status, final, turns: T.merge(lines), defaultNames: final ? T.nameSpeakers(finalLines, call.micSeconds) : partNames(),
+    status, final, turns: T.merge(lines), defaultNames: final ? T.nameSpeakers(finalLines, call.micSeconds, call.speech) : partNames(), you: T.findYou(lines, call.micSeconds),
     error: status === 'error' ? (finalError || 'Part of the call could not be transcribed.') : '', failedParts: final ? 0 : failedParts, seen: false, progress: null
    }));
    if (updated) await notify(updated);
@@ -198,7 +198,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
  }
 
  async function piece(message) {
-  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds } = message;
+  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech } = message;
   if (!['part', 'full'].includes(track) || !Number.isInteger(seg) || !Number.isInteger(n)) return;
   const stored = await serial('data', callId, async () => {
    const call = await S.get('calls', callId);
@@ -207,7 +207,13 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    const key = S.partKey(callId, track, seg), part = (await S.get('parts', key)) || { key, callId, track, seg, startMs: Number(startMs) || 0, voicedMs: 0, status: 'pending', done: false };
    await S.put('parts', { ...part, voicedMs: part.voicedMs + (Number(voicedMs) || 0), done: part.done || !!final });
    const mic = Array.isArray(micSeconds) ? micSeconds.filter(Number.isInteger) : [];
-   await S.put('calls', { ...call, lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds });
+   // Who Meet showed as talking, per second: { "Ana Pérez": [12, 13, 14], … }
+   const talked = { ...(call.speech || {}) };
+   for (const [name, secs] of Object.entries(speech && typeof speech === 'object' ? speech : {})) {
+    const clean = String(name).trim().slice(0, 60), list = Array.isArray(secs) ? secs.filter(Number.isInteger) : [];
+    if (clean && list.length) talked[clean] = [...new Set([...(talked[clean] || []), ...list])];
+   }
+   await S.put('calls', { ...call, lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
    return true;
   });
   if (stored && final && track === 'part') process(callId);

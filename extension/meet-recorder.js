@@ -5,7 +5,8 @@
  // from everyone else are mixed into one recording, sent to SuperChrome's background in 30-second pieces:
  //  - "part" restarts every 5 minutes, so the call is transcribed while it goes on;
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
- // Your microphone's activity is noted per second so the transcript knows which speaker is you.
+ // Your microphone's activity is noted per second so the transcript knows which speaker is you,
+ // and so is who Meet shows as talking, so the transcript can use everyone's real name.
  const SLICE_MS = 30 * 1000, PART_MS = 5 * 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '';
@@ -15,6 +16,20 @@
  const leaveButton = () => document.querySelector('[jsname="CQylAd"], button[aria-label*="leave call" i], button[aria-label*="salir de la llamada" i], button[aria-label*="abandonar la llamada" i], button[aria-label*="anruf verlassen" i]');
  const inCall = () => !!meetingCode() && !!leaveButton();
  const micMuted = () => document.querySelector('button[data-is-muted][aria-label*="micr" i], button[data-is-muted][aria-label*="mikro" i]')?.getAttribute('data-is-muted') === 'true';
+ // Each participant tile shows the person's name and a sound indicator that animates while they talk
+ // (class gjg47c while silent). Only trusted once that silent state has been seen, so a Meet redesign
+ // can never mark everyone as talking all the time; names then fall back to "Speaker 1", "Speaker 2"…
+ const SILENT = 'gjg47c';
+ function talking(state) {
+  const names = new Set();
+  for (const tile of document.querySelectorAll('[data-participant-id]')) {
+   const wave = tile.querySelector('[jsname="QgSmzd"]'), name = tile.querySelector('span.notranslate')?.textContent.trim().slice(0, 60);
+   if (!wave || !name) continue;
+   if (wave.classList.contains(SILENT)) state.sawSilent = true;
+   else names.add(name);
+  }
+  return state.sawSilent ? names : new Set();
+ }
  const title = () => document.title.replace(/^\s*(google\s+)?meet\s*[-–—:]\s*/i, '').trim() || meetingCode();
  const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -150,12 +165,14 @@
   } catch { /* no microphone: the others are still recorded */ }
   ui ??= makeUI();
   const id = reply.callId;
-  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), barHidden: false, warned: false };
+  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), speech: new Map(), sawSilent: false, barHidden: false, warned: false };
   watchedCallId = id;
   const onPiece = async (piece, blob) => {
-   const micSeconds = piece.track === 'part' && call?.id === id ? [...call.micSeconds] : [];
-   if (piece.track === 'part' && call?.id === id) call.micSeconds.clear();
-   return send({ type: 'meetPiece', callId: id, ...piece, micSeconds, mime: MIME || blob.type, data: await base64(blob) });
+   const mine = piece.track === 'part' && call?.id === id;
+   const micSeconds = mine ? [...call.micSeconds] : [];
+   const speech = mine ? Object.fromEntries([...call.speech].map(([name, secs]) => [name, [...secs]])) : {};
+   if (mine) { call.micSeconds.clear(); call.speech.clear(); }
+   return send({ type: 'meetPiece', callId: id, ...piece, micSeconds, speech, mime: MIME || blob.type, data: await base64(blob) });
   };
   call.part = recorder(mix.stream, 'part', onPiece);
   call.full = recorder(mix.stream, 'full', onPiece);
@@ -165,7 +182,9 @@
   call.meter = setInterval(() => {
    if (!call) return;
    if (rms(mixLevel, mixData) > VOICE_LEVEL) { call.part.voicedMs += 250; call.full.voicedMs += 250; }
-   if (!micMuted() && rms(micLevel, micData) > VOICE_LEVEL) call.micSeconds.add(Math.floor((Date.now() - call.startedAt) / 1000));
+   const second = Math.floor((Date.now() - call.startedAt) / 1000);
+   if (!micMuted() && rms(micLevel, micData) > VOICE_LEVEL) call.micSeconds.add(second);
+   for (const name of talking(call)) { if (!call.speech.has(name)) call.speech.set(name, new Set()); call.speech.get(name).add(second); }
    ui.tick(Date.now() - call.startedAt);
    if (!call.heardOthers && rms(othersLevel, othersData) > VOICE_LEVEL) call.heardOthers = true;
    // Others are in the call but not a sound of theirs has reached the recording: say so while it can still be fixed.
