@@ -93,12 +93,21 @@
   }
   detail.append(el('div', { className: 'actions' }, download, copy, retry, remove), speakerChips(call));
 
+  // Screenshots sit in the transcript at the moment they were taken.
+  const shots = await S.shots(call.id);
+  const picture = shot => {
+   const url = URL.createObjectURL(shot.blob);
+   return el('figure', { className: 'shot' }, el('a', { href: url, target: '_blank', title: 'Open full size' }, el('img', { src: url, alt: `Screenshot of the call at ${T.clock(shot.t)}`, loading: 'lazy' })), el('figcaption', { textContent: `Screenshot · ${T.clock(shot.t)}` }));
+  };
+  let nextShot = 0;
   const order = speakerOrder(call);
   for (const [i, turn] of turns.entries()) {
+   while (nextShot < shots.length && shots[nextShot].t <= turn.t) detail.append(picture(shots[nextShot++]));
    const gap = i ? T.gapBefore(turns, i) : 0;
    if (gap) detail.append(el('div', { className: 'gap', textContent: T.gapLabel(gap) }));
    detail.append(el('div', { className: 'turn' }, el('time', { textContent: T.clock(turn.t) }), el('b', { className: 'c' + (order.indexOf(turn.speaker) % 6), textContent: T.nameOf(call, turn.speaker) }), el('p', { textContent: turn.text })));
   }
+  while (nextShot < shots.length) detail.append(picture(shots[nextShot++]));
   if (!turns.length && call.status === 'ready') detail.append(el('p', { className: 'empty', textContent: 'No speech was found in this recording.' }));
 
   // Audio is kept: one recording per session of the call, to listen back or download.
@@ -122,7 +131,7 @@
  let painted = '';
  async function paint(force) {
   const call = calls.find(c => c.id === selected);
-  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final])) + selected + editing;
+  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount])) + selected + editing;
   if (!force && signature === painted) return;
   painted = signature;
   renderList(); await renderDetail();

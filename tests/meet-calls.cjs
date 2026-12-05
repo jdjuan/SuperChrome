@@ -39,14 +39,16 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
 
 // ---- background ----------------------------------------------------------------------------------
 (async () => {
- const db = { calls: new Map(), pieces: new Map(), parts: new Map() };
+ const db = { calls: new Map(), pieces: new Map(), parts: new Map(), shots: new Map() };
+ const downloads = [];
  const store = {
   get: async (s, k) => structuredClone(db[s].get(k)), put: async (s, v) => { db[s].set(v.key || v.id, structuredClone(v)); }, remove: async (s, k) => { db[s].delete(k); },
-  pieceKey: (c, t, s, n) => `${c}|${t}|${s}|${n}`, partKey: (c, t, s) => `${c}|${t}|${s}`,
+  pieceKey: (c, t, s, n) => `${c}|${t}|${s}|${n}`, shotKey: (c, t) => `${c}|${t}`,
+  shots: async id => [...db.shots.values()].filter(p => p.callId === id).sort((a, b) => a.t - b.t).map(p => structuredClone(p)), partKey: (c, t, s) => `${c}|${t}|${s}`,
   listCalls: async () => [...db.calls.values()].map(c => structuredClone(c)).sort((a, b) => b.startedAt - a.startedAt),
   parts: async id => [...db.parts.values()].filter(p => p.callId === id).sort((a, b) => a.seg - b.seg || a.track.localeCompare(b.track)).map(p => structuredClone(p)),
   audio: async (id, track, seg) => new Blob([...db.pieces.values()].filter(p => p.callId === id && p.track === track && p.seg === seg).map(p => p.blob), { type: 'audio/webm' }),
-  removeCall: async id => { for (const s of ['pieces', 'parts']) for (const [k, v] of db[s]) if (v.callId === id) db[s].delete(k); db.calls.delete(id); }
+  removeCall: async id => { for (const s of ['pieces', 'parts', 'shots']) for (const [k, v] of db[s]) if (v.callId === id) db[s].delete(k); db.calls.delete(id); }
  };
  let storage = { meetRecord: true, meetLanguage: 'es', aiKeys: { gateway: 'vck-test' } };
  const handlers = [], requests = [], notices = [], removedListeners = [], tabMessages = [], badges = [];
@@ -65,6 +67,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    runtime: { onMessage: { addListener: f => handlers.push(f) }, onStartup: { addListener: () => {} }, getURL: p => 'chrome-extension://id/' + p, sendMessage: async () => {} },
    tabs: { onRemoved: { addListener: f => removedListeners.push(f) }, create: async () => {}, sendMessage: async (id, m) => { tabMessages.push({ id, ...m }); } },
    action: { setBadgeText: async ({ text }) => badges.push(text), setBadgeBackgroundColor: async () => {} },
+   downloads: { download: async d => { downloads.push(d); return downloads.length; } },
    notifications: { create: async (id, n) => notices.push({ id, ...n }), onClicked: { addListener: () => {} }, clear: () => {} }
   }
  };
@@ -91,6 +94,9 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  let call = db.calls.get('call-1');
  assert.equal(call.status, 'recording');
  assert.deepEqual(plain(call.turns.map(t => [T.nameOf(call, t.speaker), t.text])), [['You', 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.'], ['Other speaker', 'Hola Juan, mucho gusto.']], 'live text: you or someone else');
+ // Screenshots are stored with the call while it is recorded; nothing is downloaded yet.
+ await ask({ type: 'meetShot', callId: 'call-1', t: 60000, data: audio('jpeg-1') });
+ assert.equal(db.shots.size, 1); assert.equal(db.calls.get('call-1').shotCount, 1); assert.equal(downloads.length, 0, 'no download bubble during the call');
  // A silent part is never sent.
  await piece('part', 1, 0, true, 'part-1', { startMs: 300000, voicedMs: 200 });
  await settle();
@@ -105,6 +111,9 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  call = db.calls.get('call-1');
  assert.equal(call.status, 'ready'); assert.equal(call.final, true); assert.equal(call.seen, false);
  assert.deepEqual(plain(call.turns.map(t => [T.nameOf(call, t.speaker), t.text])), [['You', 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.'], ['Speaker 1', 'Hola Juan, mucho gusto.'], ['Speaker 2', 'Y yo soy Karo.']]);
+ assert.equal(downloads.length, 1, 'screenshots are saved when the call ends');
+ assert.match(downloads[0].filename, /^SuperChrome\/Meet\/\d{4}-\d{2}-\d{2} \d{2}-\d{2} Lead call\/01-00\.jpg$/);
+ assert.match(downloads[0].url, /^data:image\/jpeg;base64,/); assert.equal([...db.shots.values()][0].saved, true);
  assert.equal(notices.at(-1).title, 'Transcript ready'); assert.equal(notices.at(-1).requireInteraction, true);
  assert.equal(badges.at(-1), '', 'nothing covers the logo once the transcript is ready');
  assert.ok(tabMessages.some(m => m.type === 'meetProgress' && m.status === 'transcribing'), 'the Meet tab hears about progress');

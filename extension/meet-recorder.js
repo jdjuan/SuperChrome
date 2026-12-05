@@ -7,9 +7,12 @@
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
  // Your microphone's activity is noted per second so the transcript knows which speaker is you,
  // and so is who Meet shows as talking, so the transcript can use everyone's real name.
+ // With "Screenshots every 5 minutes" on, a picture of Meet's main video (a shared screen or the person
+ // on the big tile) is taken 1 minute in and then every 5 minutes.
+ const SHOT_FIRST_MS = 60 * 1000, SHOT_EVERY_MS = 5 * 60 * 1000, SHOT_WIDTH = 1600;
  const SLICE_MS = 30 * 1000, PART_MS = 5 * 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
- let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '';
+ let enabled = false, shotsOn = true, call = null, skippedCode = '', ui = null, watchedCallId = '';
 
  const meetingCode = () => location.pathname.match(/^\/([a-z]{3,4}-[a-z]{4}-[a-z]{3,4})(?:$|[/?])/i)?.[1] || '';
  // The red hang-up button only exists while you are inside a call. jsname is stable across languages.
@@ -194,6 +197,7 @@
   call.part.start(Number(reply.seg) || 0, offsetMs);
   call.full.start(Number(reply.session) || 0, offsetMs);
   call.rotate = setInterval(rotate, PART_MS);
+  call.shotTimer = setTimeout(function next() { if (!call || call.id !== id) return; screenshot(); call.shotTimer = setTimeout(next, SHOT_EVERY_MS); }, SHOT_FIRST_MS);
   ui.recording(reply.resumed);
  }
 
@@ -222,6 +226,22 @@
   }
  }
 
+ // The biggest playing video on the page is what Meet shows in the middle: a shared screen, or the main tile.
+ // Meet's videos are live streams from the call, so they can be drawn even while the tab is in the background.
+ async function screenshot() {
+  if (!shotsOn || !call || call.ending) return;
+  const video = [...document.querySelectorAll('video')]
+   .filter(v => v.videoWidth && v.readyState >= 2 && !v.paused)
+   .map(v => { const r = v.getBoundingClientRect(); return { v, area: r.width * r.height }; })
+   .sort((a, b) => b.area - a.area)[0]?.v;
+  if (!video) return; // everyone's camera is off and nothing is shared
+  const scale = Math.min(1, SHOT_WIDTH / video.videoWidth), canvas = document.createElement('canvas');
+  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
+  try { canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); } catch { return; }
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  if (blob && call) await send({ type: 'meetShot', callId: call.id, t: Date.now() - call.startedAt, data: await base64(blob) });
+ }
+
  async function rotate() {
   const current = call;
   if (!current || current.ending) return;
@@ -235,6 +255,7 @@
   if (!current || current.ending) return;
   current.ending = true;
   clearInterval(current.rotate);
+  clearTimeout(current.shotTimer);
   ui?.stopped();
   await Promise.all([current.part.stop(), current.full.stop()]);
   await Promise.all([current.part.queue, current.full.queue]); // the last pieces reach the background first
@@ -268,8 +289,12 @@
    } else if (enabled && inCall() && meetingCode() !== skippedCode && MIME) await start();
   } finally { busy = false; }
  }
- chrome.storage.local.get({ meetRecord: false }).then(s => { enabled = s.meetRecord === true; });
- chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.meetRecord) enabled = changes.meetRecord.newValue === true; });
+ chrome.storage.local.get({ meetRecord: false, meetShots: true }).then(s => { enabled = s.meetRecord === true; shotsOn = s.meetShots !== false; });
+ chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return;
+  if (changes.meetRecord) enabled = changes.meetRecord.newValue === true;
+  if (changes.meetShots) shotsOn = changes.meetShots.newValue !== false;
+ });
  setInterval(tick, TICK_MS);
  // Closing the tab: send what is already recorded. The background finishes the call when the tab is gone.
  addEventListener('pagehide', () => { if (call) for (const r of [call.part, call.full]) try { r.recorder?.requestData(); } catch { /* closing */ } });

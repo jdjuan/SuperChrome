@@ -176,6 +176,32 @@ importScripts('calls-store.js', 'calls-transcribe.js');
   });
  }
 
+ // Screenshots are kept with the call and, once it ends, saved to Downloads/SuperChrome/Meet/<date and title>/.
+ // Saved all at once when the call ends, so Chrome's download bubble never pops up during the call.
+ const folderOf = call => ('SuperChrome/Meet/' + (new Date(call.startedAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + (call.title || 'Google Meet call')).replace(/[\\/:*?"<>|~.]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120));
+ const shotName = t => T.clock(t).replace(/:/g, '-') + '.jpg';
+ async function saveShots(callId) {
+  const call = await S.get('calls', callId);
+  if (!call) return;
+  for (const shot of await S.shots(callId)) {
+   if (shot.saved) continue;
+   try {
+    await chrome.downloads.download({ url: 'data:image/jpeg;base64,' + await base64(shot.blob), filename: folderOf(call) + '/' + shotName(shot.t), conflictAction: 'uniquify', saveAs: false });
+    await S.put('shots', { ...shot, saved: true });
+   } catch { /* stays unsaved; the next call end saves it */ }
+  }
+ }
+ async function shot(message) {
+  const t = Math.max(0, Math.round(Number(message.t) || 0));
+  if (typeof message.data !== 'string' || !message.data) return;
+  await serial('data', message.callId, async () => {
+   const call = await S.get('calls', message.callId);
+   if (!call || call.status !== 'recording') return;
+   await S.put('shots', { key: S.shotKey(call.id, t), callId: call.id, t, blob: new Blob([bytes(message.data)], { type: 'image/jpeg' }), saved: false });
+   await S.put('calls', { ...call, shotCount: (call.shotCount || 0) + 1 });
+  });
+ }
+
  async function end(callId) {
   const ended = await serial('data', callId, async () => {
    const call = await S.get('calls', callId);
@@ -186,7 +212,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    announce(updated);
    return true;
   });
-  if (ended) await process(callId);
+  if (ended) { saveShots(callId).catch(() => {}); await process(callId); }
  }
 
  // A call still marked recording but with no audio for a while lost its tab (closed, crashed or reloaded).
@@ -252,6 +278,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    return { ok: true };
   },
   async meetPiece(message) { await piece(message); return { ok: true }; },
+  async meetShot(message) { await shot(message); return { ok: true }; },
   async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
   async meetDiscard(message) { await S.removeCall(message.callId); badge(); return { ok: true }; },
   async openCall(message) { await chrome.tabs.create({ url: chrome.runtime.getURL('calls.html' + (message.callId ? '#' + message.callId : '')) }); return { ok: true }; },
@@ -293,5 +320,5 @@ importScripts('calls-store.js', 'calls-transcribe.js');
  });
  chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
  badge();
- globalThis.SuperChromeCallsBackground = { handlers, process, end, sweep, progressOf };
+ globalThis.SuperChromeCallsBackground = { handlers, process, end, sweep, progressOf, saveShots, folderOf };
 })();

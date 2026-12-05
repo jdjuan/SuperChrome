@@ -2,15 +2,15 @@
  if (globalThis.SuperChromeCalls) return;
  // Recorded calls live only in this browser, in the extension's own IndexedDB.
  // calls: one row per call. pieces: 30-second audio blobs. parts: 5-minute chunks per track that get transcribed.
+ // shots: screenshots of the call, one every 5 minutes.
  let opening;
  function db() {
   opening ??= new Promise((resolve, reject) => {
-   const request = indexedDB.open('superchrome-calls', 1);
+   const request = indexedDB.open('superchrome-calls', 2);
    request.onupgradeneeded = () => {
     const d = request.result;
-    d.createObjectStore('calls', { keyPath: 'id' });
-    d.createObjectStore('pieces', { keyPath: 'key' }).createIndex('call', 'callId');
-    d.createObjectStore('parts', { keyPath: 'key' }).createIndex('call', 'callId');
+    if (!d.objectStoreNames.contains('calls')) d.createObjectStore('calls', { keyPath: 'id' });
+    for (const name of ['pieces', 'parts', 'shots']) if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath: 'key' }).createIndex('call', 'callId');
    };
    request.onsuccess = () => resolve(request.result);
    request.onerror = () => { opening = null; reject(request.error); };
@@ -38,11 +38,14 @@
   const pieces = (await byCall('pieces', callId)).filter(p => p.track === track && p.seg === seg).sort((a, b) => a.n - b.n);
   return pieces.length ? new Blob(pieces.map(p => p.blob), { type: pieces[0].mime || 'audio/webm' }) : null;
  }
+ const shotKey = (callId, t) => `${callId}|${String(t).padStart(9, '0')}`;
+ async function shots(callId) { return (await byCall('shots', callId)).sort((a, b) => a.t - b.t); }
  async function removeCall(callId) {
+  for (const s of await byCall('shots', callId)) await remove('shots', s.key);
   for (const p of await byCall('pieces', callId)) await remove('pieces', p.key);
   for (const p of await byCall('parts', callId)) await remove('parts', p.key);
   await remove('calls', callId);
  }
 
- globalThis.SuperChromeCalls = { get, put, remove, pieceKey, partKey, listCalls, parts, audio, removeCall };
+ globalThis.SuperChromeCalls = { get, put, remove, pieceKey, partKey, shotKey, listCalls, parts, shots, audio, removeCall };
 })();
