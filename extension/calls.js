@@ -12,7 +12,7 @@
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
  }
- const fileName = call => (new Date(call.startedAt).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + (call.title || 'Google Meet call')).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+ const fileName = call => (new Date(call.startedAt).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + T.titleOf(call)).replace(/[\\/:*?"<>|]+/g, ' ').trim();
 
  function pillFor(call) {
   if (call.status === 'recording') return el('span', { className: 'badge rec', textContent: 'Recording' });
@@ -25,7 +25,7 @@
   list.textContent = '';
   none.hidden = calls.length > 0;
   for (const call of calls) {
-   const button = el('button', { type: 'button' }, el('strong', {}, call.title || 'Google Meet call', pillFor(call)), el('small', { textContent: [when(call), length(call)].filter(Boolean).join(' · ') }));
+   const button = el('button', { type: 'button' }, el('strong', {}, T.titleOf(call), pillFor(call)), el('small', { textContent: [when(call), length(call), T.withWhom(call)].filter(Boolean).join(' · ') }));
    if (call.id === selected) button.setAttribute('aria-current', 'true');
    button.addEventListener('click', () => { selected = call.id; history.replaceState(null, '', '#' + call.id); paint(true); });
    list.append(el('li', {}, button));
@@ -78,7 +78,7 @@
    if (remove.dataset.confirm !== 'true') { remove.dataset.confirm = 'true'; remove.textContent = 'Delete transcript and audio for good'; return; }
    await send({ type: 'callDelete', callId: call.id }); selected = ''; history.replaceState(null, '', '#'); refresh(true);
   });
-  detail.append(el('h2', { textContent: call.title || 'Google Meet call' }), el('span', { className: 'meta', textContent: [when(call), length(call)].filter(Boolean).join(' · ') }));
+  detail.append(el('h2', { textContent: T.titleOf(call) }), el('span', { className: 'meta', textContent: [when(call), length(call), T.withWhom(call) && 'with ' + T.withWhom(call)].filter(Boolean).join(' · ') }));
 
   // Where it stands, in one line (and a bar while transcribing).
   if (call.status !== 'ready') {
@@ -131,7 +131,7 @@
  let painted = '';
  async function paint(force) {
   const call = calls.find(c => c.id === selected);
-  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount])) + selected + editing;
+  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people])) + selected + editing;
   if (!force && signature === painted) return;
   painted = signature;
   renderList(); await renderDetail();

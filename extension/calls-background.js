@@ -88,7 +88,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
  }
  function announce(call) {
   badge();
-  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: call.title, error: call.error || '', ...progressOf(call) };
+  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: T.titleOf(call), error: call.error || '', ...progressOf(call) };
   if (call.tabId != null) chrome.tabs.sendMessage(call.tabId, message)?.catch?.(() => {}); // the Meet tab may be gone
   chrome.runtime.sendMessage(message)?.catch?.(() => {}); // an open popup or Calls page
  }
@@ -100,7 +100,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
    await chrome.notifications.create('call:' + call.id, {
     type: 'basic', iconUrl: 'icons/128.png', requireInteraction: true,
     title: call.status === 'ready' ? 'Transcript ready' : 'Transcript needs attention',
-    message: (call.title || 'Google Meet call') + (call.status === 'ready' ? '\nClick to read it.' : '\n' + (call.error || 'Part of the call could not be transcribed.'))
+    message: T.titleOf(call) + (call.status === 'ready' ? '\nClick to read it.' : '\n' + (call.error || 'Part of the call could not be transcribed.'))
    });
   } catch { /* macOS may block Chrome notifications; the badge, popup and Meet tab still show it */ }
  }
@@ -172,13 +172,16 @@ importScripts('calls-store.js', 'calls-transcribe.js');
     status, final, turns: T.merge(lines), defaultNames: final ? T.nameSpeakers(finalLines, call.micSeconds, call.speech) : partNames(), you: T.findYou(lines, call.micSeconds),
     error: status === 'error' ? (finalError || 'Part of the call could not be transcribed.') : '', failedParts: final ? 0 : failedParts, seen: false, progress: null
    }));
+   // Remember your own name from Meet, so your next calls are named after the others from the start.
+   const self = updated && T.selfOf(updated);
+   if (self) await chrome.storage.local.set({ meetSelfName: self });
    if (updated) await notify(updated);
   });
  }
 
  // Screenshots are kept with the call and, once it ends, saved to Downloads/SuperChrome/Meet/<date and title>/.
  // Saved all at once when the call ends, so Chrome's download bubble never pops up during the call.
- const folderOf = call => ('SuperChrome/Meet/' + (new Date(call.startedAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + (call.title || 'Google Meet call')).replace(/[\\/:*?"<>|~.]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120));
+ const folderOf = call => ('SuperChrome/Meet/' + (new Date(call.startedAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + T.titleOf(call)).replace(/[\\/:*?"<>|~.]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120));
  const shotName = t => T.clock(t).replace(/:/g, '-') + '.jpg';
  async function saveShots(callId) {
   const call = await S.get('calls', callId);
@@ -224,7 +227,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
  }
 
  async function piece(message) {
-  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech } = message;
+  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech, people } = message;
   if (!['part', 'full'].includes(track) || !Number.isInteger(seg) || !Number.isInteger(n)) return;
   const stored = await serial('data', callId, async () => {
    const call = await S.get('calls', callId);
@@ -239,7 +242,9 @@ importScripts('calls-store.js', 'calls-transcribe.js');
     const clean = String(name).trim().slice(0, 60), list = Array.isArray(secs) ? secs.filter(Number.isInteger) : [];
     if (clean && list.length) talked[clean] = [...new Set([...(talked[clean] || []), ...list])];
    }
-   await S.put('calls', { ...call, lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
+   // Everyone Meet showed a tile for, in order of first appearance.
+   const joined = [...new Set([...(call.people || []), ...(Array.isArray(people) ? people.map(p => String(p).trim().slice(0, 60)).filter(Boolean) : [])])].slice(0, 50);
+   await S.put('calls', { ...call, people: joined, lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
    return true;
   });
   if (stored && final && track === 'part') process(callId);
@@ -247,7 +252,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
 
  const handlers = {
   async meetStart(message, sender) {
-   const { meetRecord, meetSkipped = {}, aiKeys = {} } = await chrome.storage.local.get({ meetRecord: false, meetSkipped: {}, aiKeys: {} });
+   const { meetRecord, meetSkipped = {}, aiKeys = {}, meetSelfName = '' } = await chrome.storage.local.get({ meetRecord: false, meetSkipped: {}, aiKeys: {}, meetSelfName: '' });
    if (!meetRecord || !aiKeys.gateway) return { ok: false };
    const code = String(message.code || '');
    if (code && Date.now() - (meetSkipped[code] || 0) < SKIP_MS) return { ok: false, skipped: true };
@@ -263,7 +268,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
     if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true };
    }
    sweep().catch(() => {});
-   const call = { id: crypto.randomUUID(), title: String(message.title || '').slice(0, 200), code, tabId: sender.tab?.id, startedAt: Date.now(), status: 'recording', micSeconds: [] };
+   const call = { id: crypto.randomUUID(), title: String(message.title || '').slice(0, 200), code, tabId: sender.tab?.id, startedAt: Date.now(), status: 'recording', micSeconds: [], ...(meetSelfName && { selfName: String(meetSelfName) }) };
    await S.put('calls', call);
    announce(call);
    return { ok: true, callId: call.id, seg: 0, session: 0, offsetMs: 0 };
@@ -282,7 +287,7 @@ importScripts('calls-store.js', 'calls-transcribe.js');
   async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
   async meetDiscard(message) { await S.removeCall(message.callId); badge(); return { ok: true }; },
   async openCall(message) { await chrome.tabs.create({ url: chrome.runtime.getURL('calls.html' + (message.callId ? '#' + message.callId : '')) }); return { ok: true }; },
-  async callsList() { await sweep(); return { ok: true, calls: (await S.listCalls()).map(c => ({ ...c, live: progressOf(c) })) }; },
+  async callsList() { await sweep(); return { ok: true, calls: (await S.listCalls()).map(c => ({ ...c, live: progressOf(c), label: T.titleOf(c), with: T.withWhom(c) })) }; },
   async callsSeen() {
    for (const call of await S.listCalls()) if ((call.status === 'ready' || call.status === 'error') && !call.seen) await updateCall(call.id, () => ({ seen: true }));
    badge();

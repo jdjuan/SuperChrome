@@ -91,6 +91,50 @@
   return names;
  }
 
+ // ---- call names: who was in the call ----------------------------------------------------------
+ const NOT_A_NAME = /^(you|other speaker|speaker( \d+)?)$/i;
+ // You: the name you were given before, the name your speaker matched, or the tile that talked with your microphone.
+ function selfOf(call) {
+  if (call.selfName) return call.selfName;
+  const mine = call.you && (call.names?.[call.you] || call.defaultNames?.[call.you]);
+  if (mine && !NOT_A_NAME.test(mine)) return mine;
+  const mic = new Set(call.micSeconds || []);
+  let best = '', score = 0;
+  for (const [name, secs] of Object.entries(call.speech || {})) {
+   const hits = secs.filter(s => mic.has(s)).length;
+   if (hits >= 3 && hits / secs.length >= 0.5 && hits > score) { best = name; score = hits; }
+  }
+  return best;
+ }
+ // Everyone else, in the order Meet showed them, from the tiles, who talked and the names you gave speakers.
+ function peopleOf(call) {
+  const self = selfOf(call).toLowerCase(), seen = new Set(), out = [];
+  for (const raw of [...(call.people || []), ...Object.keys(call.speech || {}), ...Object.values(call.defaultNames || {}), ...Object.values(call.names || {})]) {
+   const name = String(raw || '').trim();
+   if (!name || NOT_A_NAME.test(name) || name.toLowerCase() === self || seen.has(name.toLowerCase())) continue;
+   seen.add(name.toLowerCase()); out.push(name);
+  }
+  return out;
+ }
+ // "Patricia", "Patricia & Ana", "Patricia, Ana & Luis", "Patricia, Ana & 3 more". First names, unless two share one.
+ function peopleText(call) {
+  const people = peopleOf(call), firsts = people.map(n => n.split(/\s+/)[0]);
+  const short = people.map((n, i) => firsts.filter(f => f === firsts[i]).length > 1 ? n : firsts[i]);
+  if (short.length <= 1) return short[0] || '';
+  if (short.length <= 3) return short.slice(0, -1).join(', ') + ' & ' + short.at(-1);
+  return short.slice(0, 2).join(', ') + ` & ${short.length - 2} more`;
+ }
+ // Meet's tab title is often just "Meet" or the meeting code: then the call is named after the people in it.
+ const GENERIC = /^(meet|google meet|google meet call|[a-z]{3,4}-[a-z]{4}-[a-z]{3,4})?$/i;
+ const titleOf = call => {
+  const title = String(call.title || '').trim();
+  if (!GENERIC.test(title) && title !== call.code) return title;
+  const people = peopleText(call);
+  return people ? 'Call with ' + people : 'Google Meet call';
+ };
+ // For a call with its own title, who was in it goes next to the date instead.
+ const withWhom = call => titleOf(call).startsWith('Call with ') ? '' : peopleText(call);
+
  const clock = ms => {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
   return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + String(sec).padStart(2, '0');
@@ -103,7 +147,7 @@
 
  function toText(call) {
   const turns = call.turns || [];
-  const head = [call.title || 'Google Meet call', new Date(call.startedAt).toLocaleString(), call.endedAt ? 'Length: ' + clock(call.endedAt - call.startedAt) : ''].filter(Boolean).join('\n');
+  const head = [titleOf(call), withWhom(call) && 'With ' + withWhom(call), new Date(call.startedAt).toLocaleString(), call.endedAt ? 'Length: ' + clock(call.endedAt - call.startedAt) : ''].filter(Boolean).join('\n');
   const body = turns.map((t, i) => {
    const gap = i ? gapBefore(turns, i) : 0;
    return (gap ? `(${gapLabel(gap)})\n\n` : '') + `[${clock(t.t)}] ${nameOf(call, t.speaker)}: ${t.text}`;
@@ -111,5 +155,5 @@
   return head + '\n\n' + body.join('\n\n') + '\n';
  }
 
- globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, nameSpeakers, toText, clock, gapBefore, gapLabel, nameOf };
+ globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, clock, gapBefore, gapLabel, nameOf };
 })();

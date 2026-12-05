@@ -75,7 +75,7 @@
   now.hidden = !live;
   if (!live) return;
   now.dataset.phase = live.status;
-  nowTitle.textContent = live.title || 'Google Meet call';
+  nowTitle.textContent = live.label || live.title || 'Google Meet call';
   if (live.status === 'recording') {
    nowTrack.hidden = true;
    nowMeta.textContent = 'Recording · ' + clock(Date.now() - live.startedAt);
@@ -99,8 +99,8 @@
   count.textContent = calls.length ? String(calls.length) : '';
   for (const call of calls.slice(0, 5)) {
    const button = document.createElement('button'), text = document.createElement('span'), name = document.createElement('span'), meta = document.createElement('small');
-   name.className = 'meet-name'; name.textContent = call.title || 'Google Meet call';
-   meta.textContent = new Date(call.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + (call.endedAt ? ' · ' + clock(call.endedAt - call.startedAt) : '');
+   name.className = 'meet-name'; name.textContent = call.label || call.title || 'Google Meet call';
+   meta.textContent = new Date(call.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) + (call.endedAt ? ' · ' + clock(call.endedAt - call.startedAt) : '') + (call.with ? ' · ' + call.with : '');
    text.append(name, meta); button.append(text);
    const [label, cls] = call.status === 'ready' ? (call.seen ? [] : ['New', 'new']) : (PILL[call.status] || []);
    if (label) { const pill = document.createElement('span'); pill.className = 'meet-pill ' + cls; pill.textContent = call.status === 'transcribing' ? `${call.live?.percent ?? 0}%` : label; button.append(pill); }

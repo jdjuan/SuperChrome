@@ -27,6 +27,15 @@ const T = tctx.SuperChromeCallText;
  // You are the speaker who talks while your microphone hears speech.
  const names = T.nameSpeakers([{ speaker: 'x', t: 0, end: 9000 }, { speaker: 'me', t: 10000, end: 19000 }, { speaker: 'y', t: 20000, end: 29000 }], [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
  assert.deepEqual(plain(names), { x: 'Speaker 1', me: 'You', y: 'Speaker 2' });
+// Calls named "Meet" or by their code are named after the people in them; you are left out.
+const named = { title: 'Meet', code: 'abc-defg-hij', people: ['Juan Herrera', 'Patricia Gómez', 'Ana Ruiz (Presentation)'.replace(/\s*\(.*\)$/, '')], speech: { 'Juan Herrera': [1, 2, 3, 4] }, micSeconds: [1, 2, 3, 4] };
+assert.equal(T.titleOf(named), 'Call with Patricia & Ana');
+assert.equal(T.titleOf({ ...named, title: 'abc-defg-hij' }), 'Call with Patricia & Ana');
+assert.equal(T.titleOf({ ...named, people: ['Juan Herrera', 'Patricia Gómez', 'Patricia Luna'] }), 'Call with Patricia Gómez & Patricia Luna');
+assert.equal(T.titleOf({ ...named, people: ['A x', 'B x', 'C x', 'D x', 'E x'], speech: {} }), 'Call with A, B & 3 more');
+assert.equal(T.titleOf({ ...named, title: 'A tu ritmo' }), 'A tu ritmo'); assert.equal(T.withWhom({ ...named, title: 'A tu ritmo' }), 'Patricia & Ana');
+assert.equal(T.titleOf({ title: 'Meet', selfName: 'Juan Herrera', names: { s0: 'Karo' }, people: ['Juan Herrera'] }), 'Call with Karo', 'renamed speakers count, a remembered self name is left out');
+assert.equal(T.titleOf({ title: '' }), 'Google Meet call');
 // Real names from who Meet showed as talking; a speaker Meet never showed keeps a numbered name.
 const real = T.nameSpeakers([{ speaker: 's0:x', t: 0, end: 9000 }, { speaker: 's0:me', t: 10000, end: 19000 }, { speaker: 's0:y', t: 20000, end: 29000 }], [10, 11, 12, 13, 14, 15, 16, 17, 18, 19], { 'Ana Pérez': [1, 2, 3, 4, 5, 6], 'Juan Herrera': [10, 11, 12, 13, 14, 15, 16] });
 assert.deepEqual(plain(real), { 's0:x': 'Ana Pérez', 's0:me': 'Juan Herrera', 's0:y': 'Speaker 1' });
