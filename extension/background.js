@@ -30,3 +30,5 @@ importScripts('ad-library-background.js');
 importScripts('ai-background.js');
 
 importScripts('calls-background.js');
+
+importScripts('calendar-redirect-background.js');

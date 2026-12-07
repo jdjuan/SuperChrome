@@ -205,6 +205,10 @@
 <p id="guard-status" role="status"></p>
 <button id="reload" hidden>Reload page to apply</button>
 </section>
+<section id="calendar-notion" class="card tool" data-labs hidden>
+<div class="tool-head"><span class="ic"><img src="icons/apps/notion-calendar.png" alt="" width="22" height="22"></span><label class="toggle"><span><strong>Open Notion Calendar</strong><small>Going to Google Calendar in Chrome opens the Notion Calendar app instead. Event links and invites still open in Chrome.</small></span><input id="calendar-to-notion" type="checkbox" disabled></label></div>
+<p id="calendar-notion-status" role="status"></p>
+</section>
 <section id="hide-elements" class="card tool">
 <div class="tool-head"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/><path d="M13 13l5 5"/></svg></span><span class="tool-title"><strong>Hide page elements</strong><small>Click anything on a page to hide it. It stays hidden next time.</small></span></div>
 <button class="primary" id="pick-element" disabled>Pick an element</button>
@@ -254,5 +258,6 @@
 <script src="instagram-stats-popup.js"></script>
 <script src="guard-popup.js"></script>
 <script src="ad-library-popup.js"></script>
+<script src="calendar-redirect-popup.js"></script>
 </body>
 </html>
