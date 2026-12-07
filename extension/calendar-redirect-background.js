@@ -11,14 +11,17 @@
   chrome.webNavigation.onBeforeNavigate.addListener(async ({ tabId, frameId, url }) => {
     if (frameId !== 0 || tabId < 0 || !isCalendarHome(url)) return;
     try {
-      const s = await chrome.storage.local.get({ labsEnabled: false, calendarToNotion: true, calendarToNotionAsked: false });
+      const s = await chrome.storage.local.get({ labsEnabled: false, calendarToNotion: true });
       if (s.labsEnabled !== true || s.calendarToNotion === false) return;
       const before = (await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => null))?.url || '';
       await chrome.tabs.update(tabId, { url: 'cron://' });
-      // The first time, Chrome asks to open Notion Calendar. Leave that tab open so the question stays visible.
-      if (!s.calendarToNotionAsked) { await chrome.storage.local.set({ calendarToNotionAsked: true }); return; }
-      // Close only the empty tab the user opened for Calendar. A tab that had a page keeps it.
-      if (EMPTY.test(before)) setTimeout(() => chrome.tabs.remove(tabId).catch(() => {}), 800);
+      // Close only the empty tab the user opened for Calendar, and only once Notion Calendar takes focus.
+      // While Chrome still asks "Open Notion Calendar?", Chrome keeps focus and the tab stays.
+      if (!EMPTY.test(before)) return;
+      const done = () => { chrome.windows.onFocusChanged.removeListener(onFocus); clearTimeout(timer); };
+      const onFocus = windowId => { if (windowId !== chrome.windows.WINDOW_ID_NONE) return; done(); chrome.tabs.remove(tabId).catch(() => {}); };
+      const timer = setTimeout(done, 60000);
+      chrome.windows.onFocusChanged.addListener(onFocus);
     } catch { /* The tab may already have closed. */ }
   }, { url: [{ hostEquals: 'calendar.google.com' }] });
 })();
