@@ -8,7 +8,9 @@
  //   - [Open] Introduce yourself             (checklist items; the word in brackets is the stage of the call)
  //   - [Close] Next step with a date
  //   Anything else is notes and facts the AI may use.
- // The built-in ones below work for anyone; a playbook with the same name in the user's own text replaces it.
+ // The built-in ones below work for anyone; a playbook with the same name in the user's own text replaces it,
+ // and one with only its heading renames it (for example "## Playbook: 🔵 Any call": names compare without emoji).
+ // A section "## Lessons" holds what the user taught Call Coach by rating its suggestions; it applies to every call.
  const GENERIC = 'Any call';
  const BUILTIN = `## Playbook: Any call
 Use when: no other playbook matches the call.
@@ -79,6 +81,7 @@ Suggest a concrete example from the user's work when a question invites one (onl
   for (const raw of String(markdown || '').split(/\r?\n/)) {
    const head = raw.match(/^##\s*Playbook:\s*(.+?)\s*$/i);
    if (head) { current = { name: head[1].slice(0, 80), useWhen: '', hints: [], minutes: 0, items: [], notes: [] }; out.push(current); continue; }
+   if (/^##\s/.test(raw)) { current = null; continue; } // another section (Lessons) ends the playbook
    if (!current) continue;
    const line = raw.trim();
    const item = line.match(/^[-*]\s*\[([^\]]{0,24})\]\s*(.+)$/);
@@ -96,8 +99,23 @@ Suggest a concrete example from the user's work when a question invites one (onl
  // Every playbook the user has: built-in ones, then their own. The same name later replaces the earlier one.
  function library(...texts) {
   const byName = new Map();
-  for (const type of [BUILTIN, ...texts].flatMap(parse)) byName.set(norm(type.name), type);
+  for (const type of [BUILTIN, ...texts].flatMap(parse)) {
+   const key = norm(type.name), before = byName.get(key), empty = !type.items.length && !type.hints.length && !type.notes.some(line => line.trim());
+   byName.set(key, before && empty ? { ...before, name: type.name } : type);
+  }
   return [...byName.values()];
+ }
+ // The "## Lessons" sections of the user's texts, joined.
+ function lessons(...texts) {
+  const out = [];
+  for (const text of texts) {
+   let inside = false;
+   for (const raw of String(text || '').split(/\r?\n/)) {
+    if (/^##\s/.test(raw)) { inside = /^##\s*Lessons\b/i.test(raw); continue; }
+    if (inside) out.push(raw);
+   }
+  }
+  return out.join('\n').trim().slice(0, 6000);
  }
  const find = (types, name) => types.find(t => norm(t.name) === norm(name)) || null;
  const generic = types => find(types, GENERIC) || types[0] || { name: GENERIC, useWhen: '', hints: [], minutes: 0, items: [], notes: [] };
@@ -122,5 +140,5 @@ Suggest a concrete example from the user's work when a question invites one (onl
  // What the AI reads: each playbook's name and notes (never the checklists; the call's own goes separately).
  const forModel = types => types.map(type => `## Playbook: ${type.name}\n${type.notes.join('\n').trim()}`.trim()).join('\n\n');
 
- globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, parse, library, find, generic, guess, checklist, forModel, norm };
+ globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, parse, library, lessons, find, generic, guess, checklist, forModel, norm };
 })();

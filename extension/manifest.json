@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.39.3",
+  "version": "3.40.1",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -12,8 +12,12 @@
     "scripting",
     "downloads",
     "notifications",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "sidePanel"
   ],
+  "side_panel": {
+    "default_path": "coach.html"
+  },
   "host_permissions": [
     "https://cdn.syndication.twimg.com/*"
   ],

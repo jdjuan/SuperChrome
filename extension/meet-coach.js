@@ -3,15 +3,16 @@
  // Call Coach: the panel on a recorded Meet call. It shows the kind of call (its playbook), the checklist of
  // what this kind of call should cover, ticked by AI as the conversation gets there (or by you with a click),
  // one suggestion at a time when there is something worth asking or saying, and the promises heard so far
- // with their dates. meet-recorder.js starts and stops it; the background sends the state after every change.
- // "Float" moves the panel into a small always-on-top window, so it stays in view while you present another tab.
+ // with their dates. Every suggestion can be rated (used it, good, not useful); the ratings stay with the call.
+ // The same panel runs in two places: on the Meet page (meet-recorder.js starts and stops it) and in Chrome's
+ // side panel (coach.js), which stays in view while you present another tab and is not part of a shared tab.
+ // While the side panel is open the one on the Meet page hides. The background sends the state after every change.
  const LENGTHS = [0, 15, 30, 45, 60, 90], CUE_MS = 3 * 60 * 1000;
  const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm', time: 'Time' };
  const SOURCE = { default: 'Detecting the kind of call', title: 'From the title', remembered: 'Same as last time', ai: 'Picked by AI', you: '' };
  const ICON = {
   logo: 'M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z',
-  float: 'M14 4h6v6M20 4l-7 7M10 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-4',
-  dock: 'M10 20H4v-6M4 20l7-7M14 19h4a2 2 0 002-2V6a2 2 0 00-2-2H7a2 2 0 00-2 2v4',
+  side: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM14 4v16',
   fold: 'M6 15l6-6 6 6', check: 'M5 12.5l4.2 4.2L19 7', close: 'M6 6l12 12M18 6L6 18'
  };
  const CSS = `
@@ -20,11 +21,11 @@
   *{box-sizing:border-box}
   .panel{position:fixed;left:var(--x,16px);top:var(--y,16px);width:312px;max-height:calc(100vh - var(--y,16px) - 16px);display:flex;flex-direction:column;border:1px solid var(--line);border-radius:18px;
    color:var(--sc-text,#182238);background:var(--sc-surface,#fff);box-shadow:var(--shadow);font:500 12.5px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
-  :host([data-floating]) .panel{position:static;width:auto;height:100vh;max-height:none;border:0;border-radius:0;box-shadow:none}
+  :host([data-side]) .panel{position:static;width:auto;height:100vh;max-height:none;border:0;border-radius:0;box-shadow:none}
   button,select{font:inherit;color:inherit;margin:0}
   button:focus-visible,select:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:2px}
   .head{display:flex;align-items:center;gap:6px;padding:10px 8px 10px 12px;cursor:grab;user-select:none;touch-action:none}
-  :host([data-floating]) .head{cursor:default}
+  :host([data-side]) .head{cursor:default}
   .head svg.logo{width:18px;height:18px;flex:none;color:var(--sc-accent,#294cc7)}
   .head strong{font-size:13px;font-weight:700;letter-spacing:-.1px;white-space:nowrap}
   .tally{display:none;font-size:11.5px;font-weight:700;color:var(--sc-muted,#526078);font-variant-numeric:tabular-nums}
@@ -46,8 +47,11 @@
   .cue[data-kind=time] .kind{color:var(--warn)}
   .cue .text{font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
   .cue .why{margin:4px 0 0;font-size:11.5px;color:var(--sc-muted,#526078)}
-  button.used{padding:2px 9px;border:1px solid var(--sc-accent,#294cc7);border-radius:999px;background:transparent;color:var(--sc-accent,#294cc7);font-size:11px;font-weight:700;cursor:pointer}
-  button.used:hover{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
+  .rate{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+  button.chip{padding:3px 10px;border:1px solid var(--sc-accent,#294cc7);border-radius:999px;background:transparent;color:var(--sc-accent,#294cc7);font-size:11px;font-weight:700;cursor:pointer}
+  button.chip:hover{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
+  button.chip.bad{border-color:var(--sc-muted,#526078);color:var(--sc-muted,#526078)}
+  button.chip.bad:hover{background:var(--sc-muted,#526078);color:var(--sc-surface,#fff)}
   .cue button.icon{width:22px;height:22px}.cue button.icon:hover{background:transparent;color:var(--sc-text,#182238)}
   .body{display:flex;flex-direction:column;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 10px 10px;scrollbar-width:thin}
   .panel[data-collapsed] .body{display:none}
@@ -90,9 +94,9 @@
    button.item[data-fresh] .box{animation:pop .4s ease-out}@keyframes pop{40%{transform:scale(1.35)}}
   }`;
 
- // In the Meet tab the host takes no room (the panel inside is fixed); in the small window it is the page.
- const DOCKED = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483646;', FLOATING = 'display:block;position:static;width:auto;height:auto;';
- let host = null, root = null, els = null, callId = '', startedAt = 0, state = null, timer = 0, pip = null;
+ // On the Meet page the host takes no room (the panel inside is fixed); in the side panel it is the page.
+ const ON_PAGE = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483646;', IN_SIDE = 'display:block;position:static;width:auto;height:auto;';
+ let host = null, root = null, els = null, callId = '', startedAt = 0, state = null, timer = 0, side = false;
  let ui = { collapsed: false, x: null, y: null };
  const manual = new Map(); // stage name: open or closed by hand
  let hiddenCue = -1, timeCue = null, timeWarned = false, known = new Set();
@@ -112,26 +116,34 @@
  }
  const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
  const elapsed = () => Date.now() - startedAt;
- const set = (action, extra) => send({ type: 'meetCoachSet', callId, action, ...extra }).then(reply => { if (reply?.state && host) { state = reply.state; render(); } });
+ // Messages from the Meet page are named meet…; the side panel is an extension page and uses its own names.
+ const set = (action, extra) => send({ type: side ? 'coachSet' : 'meetCoachSet', callId, action, ...extra }).then(reply => { if (reply?.state && host) { state = reply.state; render(); } });
 
  function build() {
   host = document.createElement('superchrome-call-coach');
-  host.style.cssText = DOCKED;
+  host.style.cssText = side ? IN_SIDE : ON_PAGE; host.toggleAttribute('data-side', side);
   const shadow = root = host.attachShadow({ mode: 'closed' }), style = document.createElement('style');
   style.textContent = CSS;
   const panel = el('div', 'panel'); panel.setAttribute('role', 'complementary'); panel.setAttribute('aria-label', 'Call Coach');
   // Header: drag it to move the panel.
-  const head = el('div', 'head'), tally = el('span', 'tally'), time = el('button', 'time'), float = el('button', 'icon'), fold = el('button', 'icon fold');
-  float.append(svg('float')); fold.append(svg('fold'));
+  const head = el('div', 'head'), tally = el('span', 'tally'), time = el('button', 'time'), toSide = el('button', 'icon'), fold = el('button', 'icon fold');
+  toSide.append(svg('side')); fold.append(svg('fold'));
+  toSide.title = side ? 'Close the side panel and show Call Coach on the Meet call again' : 'Move to the side panel: it stays in view while you present another tab, and people who see a tab you share do not see it';
+  toSide.setAttribute('aria-label', side ? 'Move Call Coach back onto the Meet call' : 'Move Call Coach to the side panel');
+  fold.hidden = side;
   fold.setAttribute('aria-label', 'Collapse or expand Call Coach'); fold.title = 'Collapse or expand';
-  head.append(svg('logo', 'logo'), el('strong', '', 'Call Coach'), tally, el('i', 'dot'), time, float, fold);
+  head.append(svg('logo', 'logo'), el('strong', '', 'Call Coach'), tally, el('i', 'dot'), time, toSide, fold);
   // The suggestion on show.
   const cue = el('div', 'cue'); cue.setAttribute('role', 'status'); cue.setAttribute('aria-live', 'polite');
-  const cueKind = el('span', 'kind'), used = el('button', 'used', 'Used it'), cueClose = el('button', 'icon');
-  used.title = 'I asked or said this'; cueClose.append(svg('close')); cueClose.setAttribute('aria-label', 'Dismiss suggestion'); cueClose.title = 'Dismiss (Esc)';
-  const cueHead = el('header'); cueHead.append(cueKind, used, cueClose);
+  const cueKind = el('span', 'kind'), cueClose = el('button', 'icon');
+  cueClose.append(svg('close')); cueClose.setAttribute('aria-label', 'Dismiss suggestion without rating it'); cueClose.title = 'Dismiss without rating (Esc)';
+  const cueHead = el('header'); cueHead.append(cueKind, cueClose);
   const cueText = el('div', 'text'), cueWhy = el('p', 'why');
-  cue.append(cueHead, cueText, cueWhy);
+  // Rating: one tap, kept with the call. It is what the suggestions learn from.
+  const rate = el('div', 'rate'), used = el('button', 'chip used', 'Used it'), good = el('button', 'chip good', 'Good'), bad = el('button', 'chip bad', 'Not useful');
+  used.title = 'I asked or said this'; good.title = 'A good suggestion, even if I did not use it'; bad.title = 'Wrong, late, obvious or beside the point';
+  rate.setAttribute('role', 'group'); rate.setAttribute('aria-label', 'Rate this suggestion'); rate.append(used, good, bad);
+  cue.append(cueHead, cueText, cueWhy, rate);
   // The kind of call, the checklist and the follow-ups.
   const body = el('div', 'body'), type = el('div', 'type'), select = el('select'), source = el('span', 'source');
   select.setAttribute('aria-label', 'Kind of call'); select.title = 'The kind of call decides the checklist and what is suggested';
@@ -144,10 +156,10 @@
   panel.append(head, cue, body);
   shadow.append(style, panel);
   (document.body || document.documentElement).append(host);
-  els = { panel, head, tally, time, float, fold, cue, cueKind, cueText, cueWhy, used, body, type, select, source, progress, bar, count, stages, follow, followList };
+  els = { panel, head, tally, time, toSide, fold, cue, cueKind, cueText, cueWhy, rate, body, type, select, source, progress, bar, count, stages, follow, followList };
 
   fold.addEventListener('click', () => { ui.collapsed = !ui.collapsed; save(); render(); });
-  float.addEventListener('click', () => (pip ? pip.close() : floatOut()));
+  toSide.addEventListener('click', () => (side ? close() : send({ type: 'meetCoachSide' }))); // a side panel closes like a window
   time.addEventListener('click', () => {
    const next = LENGTHS[(LENGTHS.indexOf(state?.plannedMin || 0) + 1) % LENGTHS.length];
    timeWarned = false; timeCue = null;
@@ -155,25 +167,27 @@
    render(); set('length', { minutes: next });
   });
   select.addEventListener('change', () => { manual.clear(); set('type', { name: select.value }); });
-  used.addEventListener('click', () => answer(true));
-  cueClose.addEventListener('click', () => answer(false));
-  drag(head, panel);
+  used.addEventListener('click', () => answer({ used: true }));
+  good.addEventListener('click', () => answer({ used: false, rating: 'good' }));
+  bad.addEventListener('click', () => answer({ used: false, rating: 'bad' }));
+  cueClose.addEventListener('click', () => answer({ used: false }));
+  if (!side) drag(head, panel);
  }
 
- // A suggestion is answered once: "Used it" or dismissed. Both are kept with the call's transcript.
- function answer(wasUsed) {
+ // A suggestion is answered once: used, rated good or not useful, or dismissed. The answer is kept with the call.
+ function answer(given) {
   if (timeCue) { timeCue = null; render(); return; }
   const cue = state?.cue;
   if (!cue) return;
   hiddenCue = cue.i; state.cue = null;
-  render(); set('cue', { i: cue.i, used: wasUsed });
+  render(); set('cue', { i: cue.i, ...given });
  }
- addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !els.cue.hidden) answer(false); }, true);
+ addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !els.cue.hidden) answer({ used: false }); }, true);
 
  function drag(handle, panel) {
   let from = null;
   handle.addEventListener('pointerdown', event => {
-   if (pip || event.button !== 0 || event.target.closest('button')) return;
+   if (event.button !== 0 || event.target.closest('button')) return;
    const box = panel.getBoundingClientRect();
    from = { dx: event.clientX - box.left, dy: event.clientY - box.top };
    handle.setPointerCapture(event.pointerId);
@@ -184,7 +198,7 @@
  }
  // Keeps the panel inside the window, wherever it was dragged and however the window was resized.
  function place() {
-  if (!els || pip) return;
+  if (!els || side) return;
   const w = els.panel.offsetWidth || 312, h = Math.min(els.panel.offsetHeight || 60, 120);
   const x = Math.max(8, Math.min(ui.x ?? 16, innerWidth - w - 8)), y = Math.max(8, Math.min(ui.y ?? 16, innerHeight - h - 8));
   els.panel.style.setProperty('--x', x + 'px'); els.panel.style.setProperty('--y', y + 'px');
@@ -192,44 +206,16 @@
  addEventListener('resize', place);
  const save = () => { try { chrome.storage.local.set({ meetCoachUi: ui }); } catch { /* reloaded */ } };
 
- // A small always-on-top window with the same panel, for when you present another tab or window.
- async function floatOut() {
-  if (!globalThis.documentPictureInPicture || pip || !host) return;
-  // preferInitialWindowPlacement: Chrome would otherwise reuse the size of Meet's own small window.
-  try { pip = await documentPictureInPicture.requestWindow({ width: 336, height: Math.min(680, Math.max(420, els.panel.offsetHeight + 8)), preferInitialWindowPlacement: true }); }
-  catch { pip = null; return; }
-  const doc = pip.document;
-  doc.title = 'Call Coach'; doc.body.style.margin = '0';
-  host.dataset.floating = 'true'; host.style.cssText = FLOATING;
-  doc.body.append(host);
-  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && els && !els.cue.hidden) answer(false); });
-  pip.addEventListener('resize', fit);
-  pip.addEventListener('pagehide', () => {
-   pip = null;
-   if (!host) return;
-   delete host.dataset.floating; host.style.cssText = DOCKED;
-   els.panel.style.zoom = ''; els.panel.style.height = '';
-   (document.body || document.documentElement).append(host);
-   theme(); render();
-  });
-  theme(); render(); fit();
- }
- // The small window can come with its own zoom or be resized: the panel keeps its design width and scales to fit.
- function fit() {
-  if (!pip || !els) return;
-  const zoom = Math.max(0.5, Math.min(1.3, pip.innerWidth / 320));
-  els.panel.style.zoom = String(zoom); els.panel.style.height = Math.floor(pip.innerHeight / zoom) + 'px';
- }
  // Colors follow what is painted behind the panel (Meet's call screen is dark whatever the system theme is),
- // or the system theme in the small window.
+ // or the system theme in the side panel.
  function theme() {
   if (!host) return;
   const T = globalThis.SuperChromeTheme;
   let measured = null;
-  if (pip) measured = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  if (side) measured = globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   else if (els) { const box = els.panel.getBoundingClientRect(); measured = T?.at?.(Math.max(1, box.left - 5), box.top + 24, host) || T?.at?.(box.left + 24, Math.max(1, box.top - 5), host) || T?.at?.(1, 1, host); }
   T?.apply(host, measured);
-  if (pip) pip.document.body.style.background = host.dataset.superchromeTheme === 'dark' ? '#1c2940' : '#ffffff';
+  if (side) document.body.style.background = host.dataset.superchromeTheme === 'dark' ? '#1c2940' : '#ffffff';
  }
 
  // The parts that move with the clock: time, planned length and the suggestion on show. Runs every second,
@@ -254,19 +240,17 @@
    els.cue.dataset.kind = cue.kind;
    els.cueKind.textContent = KIND[cue.kind] || 'Suggestion';
    els.cueText.textContent = cue.text; els.cueWhy.textContent = cue.why || ''; els.cueWhy.hidden = !cue.why;
-   els.used.hidden = cue.kind === 'time';
+   els.rate.hidden = cue.kind === 'time';
   }
  }
 
  function render() {
   if (!els || !state) return;
   const items = state.checklist ? state.items || [] : [], done = items.filter(i => i.done).length;
-  els.panel.toggleAttribute('data-collapsed', !!ui.collapsed);
+  // While the side panel is open, the panel on the Meet page steps aside.
+  if (!side) host.style.display = state.side ? 'none' : '';
+  els.panel.toggleAttribute('data-collapsed', !side && !!ui.collapsed);
   els.tally.textContent = items.length ? `${done}/${items.length}` : '';
-  els.float.hidden = !globalThis.documentPictureInPicture;
-  els.float.replaceChildren(svg(pip ? 'dock' : 'float'));
-  els.float.title = pip ? 'Back into the Meet tab' : 'Keep on top in a small window, for when you present another tab. If you share your whole screen, others see it too.';
-  els.float.setAttribute('aria-label', pip ? 'Put Call Coach back into the Meet tab' : 'Keep Call Coach on top in a small window');
   tick();
 
   // Kind of call.
@@ -330,7 +314,8 @@
    this.stop();
    callId = call.callId; startedAt = call.startedAt; state = null; hiddenCue = -1; timeCue = null; timeWarned = false; known = new Set(); manual.clear();
    let reply = null, saved = {};
-   try { [reply, saved] = await Promise.all([send({ type: 'meetCoachGet', callId }), chrome.storage.local.get({ meetCoachUi: null })]); } catch { /* reloaded */ }
+   side = !!call.side;
+   try { [reply, saved] = await Promise.all([send({ type: side ? 'coachGet' : 'meetCoachGet', callId }), chrome.storage.local.get({ meetCoachUi: null })]); } catch { /* reloaded */ }
    if (callId !== call.callId || !reply?.state || (!reply.state.cues && !reply.state.checklist)) return; // both switched off: no panel
    if (saved?.meetCoachUi) ui = { ...ui, ...saved.meetCoachUi };
    state = reply.state; known = new Set(state.items.filter(i => i.done).map(i => i.id));
@@ -339,7 +324,6 @@
   },
   stop() {
    clearInterval(timer); timer = 0; callId = '';
-   const win = pip; pip = null; try { win?.close(); } catch { /* already closed */ }
    host?.remove(); host = null; root = null; els = null; state = null;
   }
  };

@@ -145,12 +145,14 @@
  const gapLabel = ms => `No speech for ${Math.round(ms / 60000)} min`;
  const nameOf = (call, speaker) => call.names?.[speaker] || call.defaultNames?.[speaker] || 'Speaker';
 
+ // How you answered a suggestion: used, good, not useful, dismissed, or nothing yet.
+ const answerOf = s => [s.used === true && 'used', s.rating === 'good' && 'good', s.rating === 'bad' && 'not useful'].filter(Boolean).join(', ') || (s.used === false ? 'dismissed' : '');
  // What Call Coach kept: the kind of call, what the checklist covered, who promised what, and the suggestions shown.
  function coachText(call) {
   const coach = call.coach || {}, items = coach.items || [], missed = items.filter(i => !i.done).map(i => i.text), lines = [];
   if (items.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : ''));
   if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
-  if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${s.used === true ? ' (used)' : s.used === false ? ' (dismissed)' : ''}`));
+  if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${answerOf(s) ? ` (${answerOf(s)})` : ''}${s.note ? ': ' + s.note : ''}`));
   return lines.join('\n');
  }
 
@@ -165,5 +167,5 @@
   return head + (coach ? '\n\n' + coach : '') + '\n\n' + body.join('\n\n') + '\n';
  }
 
- globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, clock, gapBefore, gapLabel, nameOf };
+ globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
 })();

@@ -94,7 +94,8 @@ Reply with JSON only, no other text:
   return { total, ready: total >= MIN_WORDS && total - (call.suggestWords || 0) >= NEW_WORDS };
  }
 
- // options: { playbooks: text of every playbook, names: their names, wantType: the call has no playbook yet }
+ // options: { playbooks: text of every playbook, names: their names, wantType: the call has no playbook yet,
+ //            lessons: what the user's ratings of earlier suggestions taught }
  function request(call, T, options = {}, now = Date.now()) {
   const coach = call.coach || {}, items = coach.items || [];
   const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}`).join('\n') || '(none)';
@@ -112,6 +113,7 @@ Reply with JSON only, no other text:
    `Checklist, already done:\n${done}`,
    `Follow-ups so far (keep their wording):\n${promised}`,
    `Earlier suggestions (never repeat these):\n${earlier}`,
+   ...(String(options.lessons || '').trim() ? [`Lessons from the user's ratings of your earlier suggestions (they come first; follow them):\n${String(options.lessons).trim()}`] : []),
    `Call playbooks:\n${String(options.playbooks || '').trim() || '(none: be extra strict, suggest only clear gaps)'}`,
    `Transcript so far:\n${transcriptOf(call, T)}`
   ].join('\n\n');

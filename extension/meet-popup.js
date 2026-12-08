@@ -78,6 +78,11 @@
   say(checklist.checked ? 'Call checklist on. It shows on your next recorded call.' : 'Call checklist off.');
  });
  $('meet-playbooks').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('playbooks.html') }));
+ // Opening the side panel needs this click, so nothing may be awaited before it.
+ $('meet-side').addEventListener('click', () => {
+  if (activeTab?.windowId == null || !chrome.sidePanel?.open) { say('Open the side panel from Chrome\'s side panel button and pick SuperChrome.'); return; }
+  chrome.sidePanel.open({ windowId: activeTab.windowId }).then(() => window.close(), () => say('Could not open the side panel. Open it from Chrome\'s side panel button and pick SuperChrome.'));
+ });
  language.addEventListener('change', () => chrome.storage.local.set({ meetLanguage: language.value }));
 
  // What is happening right now: a call being recorded or transcribed.

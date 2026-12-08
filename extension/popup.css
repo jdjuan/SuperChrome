@@ -157,6 +157,8 @@ textarea.field{padding:9px 11px;line-height:1.5;resize:vertical}
 .meet-settings{padding:2px 12px}
 .meet-main .wide,.meet-main .meet-settings{grid-column:1/-1}
 .meet-main .sec-h{margin:6px 0 -2px}
+.tile .tile-h{font-size:12.5px}
+.meet-main .tile.wide{min-height:0;cursor:default}
 .meet-coach-note{margin:-2px 2px 0;font-size:11.5px;color:var(--muted)}
 .meet-coach-note .link{display:inline;min-height:0;padding:0;border:0;background:none;color:var(--accent);font-size:11.5px}
 .meet-coach-note .link:hover{text-decoration:underline}

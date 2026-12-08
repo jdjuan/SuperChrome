@@ -117,9 +117,25 @@
   detail.append(...[el('div', { className: 'actions' }, download, copy, retry, remove), coachSummary(call), speakerChips(call)].filter(Boolean));
 
   // Screenshots and suggestions sit in the transcript at the moment they came.
-  const shots = [...(await S.shots(call.id)), ...(call.suggestions || []).map(s => ({ ...s, hint: true }))].sort((a, b) => a.t - b.t);
+  const shots = [...(await S.shots(call.id)), ...(call.suggestions || []).map((s, i) => ({ ...s, i, hint: true }))].sort((a, b) => a.t - b.t);
   const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm' };
-  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `Suggested at ${T.clock(s.t)} · ${KIND[s.kind] || 'Suggestion'}${s.used === true ? ' · You used it' : s.used === false ? ' · Dismissed' : ''}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null);
+  // Each suggestion can be rated here too, with a note on why. The ratings are what the suggestions learn from.
+  const rating = s => {
+   const row = el('div', { className: 'rate' });
+   const choices = [['Used it', () => s.used === true, () => ({ used: s.used === true ? null : true })], ['Good', () => s.rating === 'good', () => ({ rating: s.rating === 'good' ? null : 'good' })], ['Not useful', () => s.rating === 'bad', () => ({ rating: s.rating === 'bad' ? null : 'bad' })]];
+   const buttons = choices.map(([label, on, change]) => {
+    const button = el('button', { type: 'button', textContent: label });
+    button.addEventListener('click', async () => { const next = change(); Object.assign(s, next); paintRate(); await send({ type: 'callRate', callId: call.id, i: s.i, ...next }); });
+    return button;
+   });
+   const paintRate = () => buttons.forEach((button, n) => button.setAttribute('aria-pressed', String(choices[n][1]())));
+   const note = el('input', { value: s.note || '', placeholder: 'Why? (optional)', maxLength: 300 });
+   note.setAttribute('aria-label', 'Note about this suggestion');
+   note.addEventListener('change', () => send({ type: 'callRate', callId: call.id, i: s.i, note: note.value }));
+   paintRate(); row.append(...buttons, note);
+   return row;
+  };
+  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `Suggested at ${T.clock(s.t)} · ${KIND[s.kind] || 'Suggestion'}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null, rating(s));
   const picture = shot => {
    if (shot.hint) return hint(shot);
    const url = URL.createObjectURL(shot.blob);

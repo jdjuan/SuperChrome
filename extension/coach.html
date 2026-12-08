@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Call Coach · SuperChrome</title>
+<style>
+:root{color-scheme:light;--bg:#ffffff;--text:#182238;--muted:#526078;--line:#d6deeb;--accent:#294cc7;--ink:#ffffff;--wash:#e7eefc}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1c2940;--text:#eef3ff;--muted:#b9c6dd;--line:#3b4b68;--accent:#aec3ff;--ink:#142346;--wash:#2a3d61}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:500 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+#empty{display:flex;flex-direction:column;gap:10px;padding:22px 18px}
+#empty header{display:flex;align-items:center;gap:8px}
+#empty svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+h1{margin:0;font-size:15px;letter-spacing:-.2px}
+#empty strong{font-size:14px}
+p{margin:0;color:var(--muted)}
+button{align-self:flex-start;font:inherit;font-size:12px;font-weight:700;padding:7px 12px;border-radius:9px;border:1px solid var(--accent);background:var(--accent);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.note{margin-top:6px;padding:10px 12px;border-radius:10px;background:var(--wash);color:var(--text);font-size:12px}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<main id="empty" hidden>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z"/></svg><h1>Call Coach</h1></header>
+<strong id="empty-title">No call is being recorded</strong>
+<p id="empty-text">Join a Google Meet call with "Record my Meet calls" on. The checklist for that kind of call, what to ask and the follow-ups show here, and stay here while you present another tab.</p>
+<button id="last" type="button" hidden>Open the last call</button>
+<p class="note">People who see a tab you share do not see this panel. If you share your whole window or your screen, they do.</p>
+</main>
+<script src="theme.js"></script><script src="meet-coach.js"></script><script src="coach.js"></script>
+</body></html>
