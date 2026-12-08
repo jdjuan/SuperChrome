@@ -1,68 +1,234 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Calls · SuperChrome</title>
 <style>
-:root{color-scheme:light;--bg:#f2f5fa;--surface:#fff;--text:#18243a;--muted:#52617a;--subtle:#5d6c82;--line:#ccd5e3;--accent:#254fd1;--accent-ink:#fff;--wash:#e7eefc;--control:#fff;--danger:#b62e45;--ok:#0b7a43;--warn:#8a5300;--warnwash:#fff1d6;--s0:#254fd1;--s1:#0b7a43;--s2:#a8461b;--s3:#7c3aed;--s4:#0e7490;--s5:#b0306a}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#131c2d;--surface:#1c2940;--text:#eef3ff;--muted:#b9c6dd;--subtle:#a0afc8;--line:#495c7a;--accent:#aec3ff;--accent-ink:#142346;--wash:#2a3d61;--control:#22324c;--danger:#ffa8b8;--ok:#8fe0b0;--warn:#ffd28a;--warnwash:#43361c;--s0:#aec3ff;--s1:#8fe0b0;--s2:#ffb48f;--s3:#cdb4ff;--s4:#7fd8ea;--s5:#ff9cc4}}
+:root{color-scheme:light;--bg:#f2f5fa;--surface:#fff;--text:#18243a;--muted:#52617a;--subtle:#5d6c82;--line:#ccd5e3;--soft:#e3e9f2;--accent:#254fd1;--accent-ink:#fff;--wash:#e7eefc;--control:#fff;--danger:#b62e45;--ok:#0b7a43;--okwash:#e3f4ea;--warn:#8a5300;--warnwash:#fff1d6;--s0:#254fd1;--s1:#0b7a43;--s2:#a8461b;--s3:#7c3aed;--s4:#0e7490;--s5:#b0306a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#131c2d;--surface:#1c2940;--text:#eef3ff;--muted:#b9c6dd;--subtle:#a0afc8;--line:#495c7a;--soft:#34445f;--accent:#aec3ff;--accent-ink:#142346;--wash:#2a3d61;--control:#22324c;--danger:#ffa8b8;--ok:#8fe0b0;--okwash:#1f3d33;--warn:#ffd28a;--warnwash:#43361c;--s0:#aec3ff;--s1:#8fe0b0;--s2:#ffb48f;--s3:#cdb4ff;--s4:#7fd8ea;--s5:#ff9cc4}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-.page{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;max-width:1180px;margin:0 auto;padding:24px 16px}
-@media(max-width:760px){.page{grid-template-columns:1fr}}
-header{display:flex;align-items:center;gap:10px;margin:0 0 14px}header img{width:28px;height:28px}h1{font-size:22px;margin:0;letter-spacing:-.6px}
-aside,main{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
-aside{align-self:start}
+button,input,select,textarea{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+
+/* Top bar: the name of the place and its three rooms */
+.top{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--soft)}
+.top-in{display:flex;align-items:center;gap:18px;max-width:1180px;margin:0 auto;padding:12px 16px}
+.brand{display:flex;align-items:center;gap:9px;margin-right:auto}.brand img{width:26px;height:26px}
+h1{font-size:20px;margin:0;letter-spacing:-.5px}
+.nav{display:flex;gap:2px;padding:3px;border-radius:12px;background:var(--soft)}
+.nav a{display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:9px;color:var(--muted);font-size:13px;font-weight:650;text-decoration:none}
+.nav a:hover{color:var(--text)}
+.nav a[aria-current=page]{background:var(--surface);color:var(--text);box-shadow:0 1px 3px #0f1b3320}
+.nav .done{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--ok);color:var(--surface);font-size:9px;font-weight:900}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 56px}
+.view{display:none}
+body[data-view=transcripts] #view-transcripts,body[data-view=playbooks] #view-playbooks,body[data-view=settings] #view-settings{display:block}
+
+/* Shared pieces */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{font-size:22px;margin:0 0 4px;letter-spacing:-.5px;overflow-wrap:anywhere}
+h3{font-size:15px;margin:0 0 4px;letter-spacing:-.2px}
+p{margin:0}.lead{color:var(--muted);max-width:66ch}
+.small{font-size:12.5px;color:var(--muted)}
+button.action{font-size:12.5px;font-weight:650;padding:8px 13px;border-radius:9px;border:1px solid var(--line);background:var(--control);cursor:pointer}
+button.action:hover{border-color:var(--accent);background:var(--wash)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button.primary:hover{background:var(--accent);filter:brightness(1.08)}
+button.action:disabled{opacity:.45;cursor:default}
+button.action[data-confirm=true]{border-color:var(--danger);color:var(--danger)}
+.field{padding:8px 11px;border-radius:9px;border:1px solid var(--line);background:var(--control);min-width:0}
+.field::placeholder{color:var(--muted);opacity:1}
+.status{min-height:1.4em;font-size:12.5px;font-weight:650;color:var(--muted);white-space:pre-line}
+.status[data-ok]{color:var(--ok)}.status:empty{display:none}
+
+/* Setup: two steps, shown until both are done */
+.setup{margin:0 0 20px;padding:20px}
+.setup>h2{font-size:19px}
+.setup ol{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:820px){.setup ol{grid-template-columns:1fr}}
+.setup li{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.setup li[data-done=true]{background:var(--okwash);border-color:transparent}
+.step-head{display:flex;align-items:center;gap:9px}
+.num{display:grid;place-items:center;width:22px;height:22px;flex:none;border-radius:50%;background:var(--text);color:var(--surface);font-size:12px;font-weight:800}
+li[data-done=true] .num{background:var(--ok)}
+.setup li p{font-size:13px;color:var(--muted)}
+.setup li[data-done=true] .todo{display:none}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.row .field{flex:1 1 200px}
+
+/* Transcripts */
+.two{display:grid;grid-template-columns:290px minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:780px){.two{grid-template-columns:1fr}}
+.two[data-empty]{grid-template-columns:1fr}.two[data-empty] aside{display:none}.two[data-empty] main{padding:34px 22px;text-align:center}
+aside.card{padding:10px;position:sticky;top:74px;max-height:calc(100vh - 94px);overflow:auto}
+@media(max-width:780px){aside.card{position:static;max-height:320px}}
 #list{list-style:none;margin:0;padding:0}
-#list button{display:block;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 6px;margin:0;color:var(--text);cursor:pointer;font:inherit}
-#list button:hover,#list button[aria-current=true]{background:var(--wash)}
+#list .day{padding:10px 8px 4px;font-size:12px;font-weight:700;color:var(--subtle)}
+#list button{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:9px;padding:8px;margin:0;cursor:pointer}
+#list button:hover{background:var(--bg)}#list button[aria-current=true]{background:var(--wash)}
 #list strong{display:block;font-size:13px;overflow-wrap:anywhere}
 #list small,.meta{display:block;color:var(--muted);font-size:12px}
 .badge{display:inline-block;font-size:11px;font-weight:650;padding:1px 7px;border-radius:999px;background:var(--wash);color:var(--accent);margin-left:6px;vertical-align:1px}
 .badge.new{background:var(--accent);color:var(--accent-ink)}.badge.error,.badge.rec{color:var(--danger)}
-h2{font-size:22px;margin:0 0 4px;letter-spacing:-.5px;overflow-wrap:anywhere}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
-button.action{font:inherit;font-size:12px;font-weight:650;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--control);color:var(--text);cursor:pointer}
-button.action:hover{border-color:var(--accent);background:var(--wash)}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
-button.action:disabled{opacity:.45;cursor:default}
-button.action[data-confirm=true]{border-color:var(--danger);color:var(--danger)}
-button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .state{margin:14px 0 0;padding:12px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
 .state strong{font-size:13px}.state p{margin:4px 0 0;font-size:12px;color:var(--muted)}
-.state.recording strong{color:var(--danger)}.state.error strong{color:var(--danger)}
+.state.recording strong,.state.error strong{color:var(--danger)}
 .track{height:6px;margin:8px 0 2px;border-radius:999px;background:var(--wash);overflow:hidden}.track i{display:block;height:100%;width:0;background:var(--accent);transition:width .6s}
 .speakers{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}.speakers .hint{width:100%;font-size:11.5px;color:var(--muted)}
-.chip{font:inherit;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;cursor:pointer}
-.chip:disabled{cursor:default}.chip input{font:inherit;width:140px;border:0;background:transparent;color:var(--text);outline:none}
+.chip{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid currentColor;background:transparent;cursor:pointer}
+.chip:disabled{cursor:default}.chip input{width:140px;border:0;background:transparent;color:var(--text);outline:none}
 .c0{color:var(--s0)}.c1{color:var(--s1)}.c2{color:var(--s2)}.c3{color:var(--s3)}.c4{color:var(--s4)}.c5{color:var(--s5)}
-.turn{display:grid;grid-template-columns:56px 104px minmax(0,1fr);gap:8px;padding:8px 0;border-top:1px solid var(--line)}
-.turn time{color:var(--subtle);font-size:12px;font-variant-numeric:tabular-nums;padding-top:2px}
+.turn,.shot{display:grid;grid-template-columns:70px 116px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--soft)}
+.turn time,.shot time{color:var(--subtle);font-size:12px;font-variant-numeric:tabular-nums;padding-top:2px;white-space:nowrap}
 .turn b{font-size:12px;padding-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.turn p{margin:0;overflow-wrap:anywhere}
-@media(max-width:560px){.turn{grid-template-columns:44px minmax(0,1fr)}.turn b{grid-column:2}.turn p{grid-column:2}}
+.turn p{overflow-wrap:anywhere;max-width:76ch}
+@media(max-width:560px){.turn,.shot{grid-template-columns:62px minmax(0,1fr)}.turn b,.turn p,.shot a{grid-column:2}}
+.shot{margin:0}.shot span{font-size:12px;color:var(--muted);padding-top:2px}
+.shot a{grid-column:3;display:block;width:fit-content}.shot img{display:block;width:210px;max-width:100%;height:auto;border-radius:8px;border:1px solid var(--line)}
+.shot a:hover img{border-color:var(--accent)}
 .gap{margin:6px 0;padding:6px 10px;border:1px dashed var(--line);border-radius:8px;color:var(--muted);font-size:12px;text-align:center}
-details{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;font-weight:650;font-size:13px}
+.more{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 4px;padding-top:14px;border-top:1px solid var(--soft)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:650;font-size:13px}
 .part{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:6px 0;font-size:12px;color:var(--muted)}
 .part audio{height:32px;max-width:100%}
 .empty{color:var(--muted)}
+.hint-line{display:flex;flex-direction:column;gap:2px;margin:8px 0 8px 80px;padding:8px 12px;border-left:3px solid var(--accent);border-radius:0 8px 8px 0;background:var(--wash);max-width:76ch}
+@media(max-width:560px){.hint-line{margin-left:0}}
+.hint-line .hint-kind{font-size:11.5px;font-weight:650;color:var(--muted)}.hint-line strong{font-size:13.5px}.hint-line small{font-size:12px;color:var(--muted)}
+.rate{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.rate button{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
+.rate button:hover{background:var(--surface)}.rate button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
+.rate input{flex:1;min-width:140px;font-size:12px;padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:var(--control)}.rate input::placeholder{color:var(--muted);opacity:1}
 .coach{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
 .coach h3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 8px;font-size:13px}.coach h3 .badge{margin:0}.coach-count{margin-left:auto;font-size:12px;font-weight:650;color:var(--muted)}
-.coach h4{margin:8px 0 3px;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.coach h4{margin:8px 0 3px;font-size:12px;font-weight:700;color:var(--subtle)}
 .coach ul{list-style:none;margin:0;padding:0}.coach-stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px}.coach-stages h4{margin-top:4px}
 .coach-stages li{display:flex;gap:7px;padding:2px 0;font-size:12.5px;line-height:1.4}.coach-stages li.done{color:var(--muted)}
 .coach-stages i{display:grid;place-items:center;flex:none;width:15px;height:15px;margin-top:2px;border:1.5px solid var(--muted);border-radius:50%;font-size:9px;font-style:normal;font-weight:900;line-height:1}
 .coach-stages li.done i{border-color:var(--ok);background:var(--ok);color:var(--surface)}
 .coach-follow li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:3px 0;font-size:12.5px}.coach-follow span{flex:1;min-width:120px}
 .coach-follow em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--ok)}.coach-follow em.none{padding:0 7px;border-radius:999px;background:var(--warnwash);color:var(--warn)}
-.hint-line{display:flex;flex-direction:column;gap:2px;margin:8px 0;padding:8px 12px;border-left:3px solid var(--accent);border-radius:0 8px 8px 0;background:var(--wash)}.hint-line .hint-kind{font-size:11.5px;font-weight:650;color:var(--muted)}.hint-line strong{font-size:13.5px}.hint-line small{font-size:12px;color:var(--muted)}
-.rate{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
-.rate button{font:inherit;font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
-.rate button:hover{background:var(--surface)}.rate button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
-.rate input{flex:1;min-width:140px;font:inherit;font-size:12px;padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:var(--control);color:var(--text)}.rate input::placeholder{color:var(--muted);opacity:1}
-.shot{margin:8px 0;padding:8px 0;border-top:1px solid var(--line)}.shot img{display:block;max-width:min(100%,520px);height:auto;border-radius:8px;border:1px solid var(--line)}.shot figcaption{margin-top:4px;font-size:12px;color:var(--muted)}
+
+/* Playbooks */
+.stack{display:flex;flex-direction:column;gap:16px;max-width:880px}
+.hero{padding:26px;background:var(--wash);border-color:transparent}
+.hero h2{font-size:24px;letter-spacing:-.6px}
+.hero .lead{color:var(--text);margin:6px 0 16px}
+button.big{font-size:15px;font-weight:700;padding:13px 20px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+button.big:hover{filter:brightness(1.08)}
+.hero .small{margin-top:12px;color:var(--text);opacity:.82}
+.kinds{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 12px;padding:0;list-style:none}
+.kinds li{font-size:12.5px;font-weight:650;padding:4px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--soft)}
+.kinds small{font-weight:500;color:var(--muted);margin-left:4px}
+.kinds li[data-own]{background:var(--okwash);border-color:transparent}
+textarea,pre{width:100%;margin:0;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--control);border:1px solid var(--line);border-radius:10px;padding:12px}
+textarea{min-height:280px;resize:vertical}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;margin-top:10px}
+textarea::placeholder{color:var(--muted);opacity:1}
+code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
+.card>details:first-of-type{margin-top:0}
+.tick{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--ok);color:var(--surface);font-size:10px;font-weight:900;vertical-align:2px;margin-left:6px}
+
+/* Settings */
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;max-width:880px}
+.settings .card{display:flex;flex-direction:column;gap:14px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px;align-items:center}
+.opt label,.opt strong{font-weight:650;font-size:13.5px}
+.opt p{grid-column:1;font-size:12.5px;color:var(--muted)}
+.opt>input[type=checkbox],.opt>select,.opt>button,.opt>code{grid-column:2;grid-row:1}
+.opt input[type=checkbox]{appearance:none;width:38px;height:22px;border-radius:999px;background:var(--line);cursor:pointer;position:relative;transition:background .15s;margin:0}
+.opt input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:transform .15s}
+.opt input[type=checkbox]:checked{background:var(--accent)}.opt input[type=checkbox]:checked::after{transform:translateX(16px)}
+.opt input[type=checkbox]:disabled{opacity:.5;cursor:default}
+.keyform{margin-top:4px}
 </style></head>
-<body>
-<div class="page">
-<aside><header><img src="icons/apps/meet.svg" alt=""><h1>Calls</h1></header><ul id="list" aria-label="Recorded calls"></ul><p id="none" class="empty" hidden>No calls yet. Turn on Record and transcribe calls in SuperChrome, Google Meet, and join a call.</p></aside>
-<main id="detail"><p class="empty">Pick a call to read its transcript.</p></main>
+<body data-view="transcripts">
+<header class="top"><div class="top-in">
+<div class="brand"><img src="icons/apps/meet.svg" alt=""><h1>Calls</h1></div>
+<nav class="nav" aria-label="Calls">
+<a href="#transcripts" data-view="transcripts">Transcripts</a>
+<a href="#playbooks" data-view="playbooks">Playbooks<span id="nav-playbooks-done" class="done" hidden title="Your playbooks are set">✓</span></a>
+<a href="#settings" data-view="settings">Settings</a>
+</nav>
+</div></header>
+<div class="wrap">
+
+<section id="setup" class="card setup" aria-labelledby="setup-title" hidden>
+<h2 id="setup-title">Two steps and your calls are recorded</h2>
+<p class="lead">SuperChrome records your Google Meet calls, writes the transcript with everyone's name, and coaches you while you talk.</p>
+<ol>
+<li id="step-key" data-done="false">
+<div class="step-head"><span class="num">1</span><h3>Add your AI Gateway key</h3></div>
+<p class="todo">The call's audio is transcribed through Vercel AI Gateway with your own key: about $0.45 per hour of call. Create one at vercel.com, in AI Gateway, API Keys.</p>
+<div id="setup-key" class="todo"></div>
+<p class="done-note" hidden>Key saved. Calls are recorded when you join.</p>
+</li>
+<li id="step-playbooks" data-done="false">
+<div class="step-head"><span class="num">2</span><h3>Set up your call playbooks</h3></div>
+<p class="todo">A playbook tells Call Coach what one kind of call should cover: the checklist on screen, what to ask, your prices and answers. Let your AI write yours, or start with the built-in ones.</p>
+<div class="row todo"><button class="action primary copy-prompt" type="button">Copy prompt for your AI</button><button id="use-builtin" class="action" type="button">Start with the built-in ones</button></div>
+<p class="done-note" hidden>Playbooks ready. Change them any time in Playbooks.</p>
+</li>
+</ol>
+</section>
+
+<section id="view-transcripts" class="view">
+<div class="two">
+<aside class="card"><ul id="list" aria-label="Recorded calls"></ul></aside>
+<main id="detail" class="card"><p class="empty">Pick a call to read its transcript.</p></main>
 </div>
-<script src="calls-store.js"></script><script src="calls-transcribe.js"></script><script src="calls.js"></script>
+</section>
+
+<section id="view-playbooks" class="view">
+<div class="stack">
+<div class="card hero">
+<h2>Let your AI write your playbooks</h2>
+<p class="lead">A playbook is what Call Coach knows about one kind of call: what to cover, what to ask, your prices and your answers. Copy the prompt, paste it into ChatGPT, Claude or the AI you use, answer its questions, and paste what it gives you below.</p>
+<button class="big copy-prompt" type="button">Copy prompt to get your call playbooks</button>
+<p id="copy-status" class="status" role="status"></p>
+<p class="small">An AI that can edit files on this computer saves them for you; the prompt tells it where. They show here by themselves.</p>
+<details id="prompt-box" hidden><summary>The prompt, to copy by hand</summary><pre id="prompt-text"></pre></details>
+</div>
+<div class="card">
+<h3>What Call Coach knows<span id="kinds-tick" class="tick" hidden title="Your playbooks are set">✓</span></h3>
+<p class="small" id="kinds-note"></p>
+<ul id="kinds" class="kinds" aria-label="Kinds of call"></ul>
+<h3><label for="own">Your playbooks</label></h3>
+<p class="small" style="margin-bottom:8px">Paste what your AI wrote, or write your own. Saved in this browser as you type; calls use them within a minute.</p>
+<textarea id="own" spellcheck="true" placeholder="## Playbook: Sales call&#10;Use when: a new lead asks about my service.&#10;Title hints: sales, discovery&#10;Usual length: 45&#10;- [Open] Introduce yourself&#10;- [Discover] What they tried before&#10;- [Close] Next step with a date&#10;Prices, guarantee, what's included."></textarea>
+<p id="saved" class="status" role="status"></p>
+</div>
+<div class="card">
+<details id="file-box" hidden><summary>From your SuperChrome folder</summary><p class="small" style="margin-top:8px">Read from <code>private/call-playbooks.md</code> in SuperChrome's folder, which stays on this computer. Edit that file to change these.</p><pre id="file"></pre></details>
+<details><summary>Built-in playbooks</summary><p class="small" style="margin-top:8px">They work for anyone. A playbook of yours with the same name replaces the built-in one; "Any call" is used when nothing else fits.</p><pre id="builtin"></pre></details>
+<details><summary>Write one by hand</summary><p class="small" style="margin-top:8px;max-width:70ch">Start with <code>## Playbook: name</code>. Then, each on its own line: <code>Use when:</code> the kind of call, <code>Title hints:</code> words in the meeting's title that pick it at once (separated by commas), <code>Usual length:</code> in minutes, and the checklist as <code>- [Stage] what to cover</code>. The word in brackets is the part of the call: Open, Discover, Close or your own. Anything else is notes and facts the AI may use. A section <code>## Lessons</code> applies to every call: what you taught Call Coach by rating its suggestions.</p></details>
+</div>
+</div>
+</section>
+
+<section id="view-settings" class="view">
+<div class="settings">
+<div class="card">
+<h3>Recording</h3>
+<div class="opt"><label for="meet-record">Record my Meet calls</label><input id="meet-record" type="checkbox" disabled><p>Starts when you join and pauses while you are muted. About $0.45 per hour. Let people know you are recording.</p></div>
+<div class="opt"><label for="meet-shots">Screenshots every 5 minutes</label><input id="meet-shots" type="checkbox" disabled><p>A picture of the shared screen or main video, shown in the transcript and saved to Downloads/SuperChrome/Meet when the call ends.</p></div>
+<div class="opt"><label for="meet-language">Call language</label><select id="meet-language" class="field" disabled><option value="">Detect automatically</option><option value="es">Spanish</option><option value="en">English</option><option value="de">German</option></select><p>Pick one if transcripts come out in the wrong language.</p></div>
+</div>
+<div class="card">
+<h3>Call Coach</h3>
+<div class="opt"><label for="meet-checklist">Call checklist</label><input id="meet-checklist" type="checkbox" disabled><p>A panel on the call with what this kind of call should cover. AI ticks each item when the conversation gets there, or you tick it.</p></div>
+<div class="opt"><label for="meet-suggest">Suggestions during calls</label><input id="meet-suggest" type="checkbox" disabled><p>One hint at a time, only when it is worth it: a question to ask, a promise without a date. Rate them so they get better. Both together cost about $0.08 per hour.</p></div>
+<div class="opt"><strong>Side panel</strong><button id="open-side" class="action" type="button">Open side panel</button><p>Keeps Call Coach in view while you present another tab. People who see a tab you share do not see it; they do if you share your whole window or screen.</p></div>
+</div>
+<div class="card">
+<h3>AI Gateway key</h3>
+<div class="opt"><strong>Key in use</strong><code id="meet-key-hint">Not set</code><p>Your own Vercel AI Gateway key. Audio and transcripts stay in this browser; audio goes only to Vercel AI Gateway.</p></div>
+<div class="row"><button id="meet-key-change" class="action" type="button">Change key</button></div>
+<div id="settings-key" hidden></div>
+</div>
+</div>
+<p id="settings-status" class="status" role="status" style="margin-top:12px"></p>
+</section>
+
+</div>
+<script src="calls-store.js"></script><script src="calls-transcribe.js"></script><script src="calls-playbooks.js"></script><script src="calls.js"></script><script src="calls-app.js"></script>
 </body></html>

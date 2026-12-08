@@ -140,5 +140,45 @@ Suggest a concrete example from the user's work when a question invites one (onl
  // What the AI reads: each playbook's name and notes (never the checklists; the call's own goes separately).
  const forModel = types => types.map(type => `## Playbook: ${type.name}\n${type.notes.join('\n').trim()}`.trim()).join('\n\n');
 
- globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, parse, library, lessons, find, generic, guess, checklist, forModel, norm };
+ // The prompt a user gives their own AI to get playbooks written: it interviews them about their calls and answers
+ // in this file's format. An AI that can edit files saves them where SuperChrome reads them; a chat AI answers
+ // with one block to paste. current: the playbooks the user already has, to improve instead of starting over.
+ function prompt(current = '') {
+  const example = BUILTIN.split(/\n(?=## Playbook:)/).find(part => part.startsWith('## Playbook: Sales or discovery call')).trim();
+  return `I use SuperChrome, a Chrome extension that records my Google Meet calls. Its Call Coach shows me a checklist during each call, ticks what gets covered and suggests what to ask. It works from "playbooks": one per kind of call I have. Help me write mine.
+
+1. Interview me first, a few questions at a time, in the language I answer in:
+- Which kinds of calls I have (for example sales, client kickoff, check-in, job interview, 1:1 with my manager).
+- For each kind: who is on the call, what I want out of it, what I must always cover, facts you may use (prices, what is included, guarantees), the objections I hear and how I answer them, what I must never promise, how long it usually takes, and which words usually appear in the meeting's title.
+Stop asking when you have enough, and ask again only where an answer was unclear.
+
+2. Then write one playbook per kind of call, in exactly this format:
+
+## Playbook: <short name>
+Use when: <who is on the call and what it is about, one or two lines>
+Title hints: <words from the meeting title that identify this kind of call, separated by commas>
+Usual length: <minutes, a number>
+- [Open] <something to do at the start>
+- [Discover] <something to find out>
+- [Close] <how to end>
+<then free text: notes and facts, objections with my answers, what never to promise>
+
+Rules:
+- Every checklist line starts with "- [Stage] ". The stage is the part of the call: Open, Discover, Present, Close, or better names for that kind of call. Keep the stages in the order they happen.
+- 6 to 16 checklist lines per playbook. Each is short (under 12 words) and is something one can hear happening in the call, in my language.
+- Start each playbook with: introduce yourself (if it is a first meeting), say what the call is for, check how much time they have. End each with: every promise has an owner and a date, and a next step with a date.
+- Use only facts I gave you. Never invent prices, numbers or promises. Leave out what you do not know.
+- No other headings, tables or formatting inside a playbook.
+
+3. Give them to me in one of two ways:
+- If you can edit files on this computer: save them all in one file named call-playbooks.md, inside a folder named "private" in SuperChrome's extension folder (the folder that has SuperChrome's manifest.json; create "private" if it is missing; ask me where the folder is if you cannot find it). SuperChrome reads that file within a minute and never uploads it.
+- Otherwise: answer with all the playbooks in one code block, and I will paste them into SuperChrome, in Calls, Playbooks.
+
+An example of a finished playbook:
+
+${example}
+${String(current).trim() ? `\nThese are the playbooks I already have. Keep what is good, improve them with what you learn from me, and give me back the complete set:\n\n${String(current).trim()}\n` : ''}`;
+ }
+
+ globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, parse, library, lessons, find, generic, guess, checklist, forModel, prompt, norm };
 })();

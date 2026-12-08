@@ -324,39 +324,109 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  storage.aiKeys = {};
  assert.equal((await ask({ type: 'meetStart', title: 'x' })).ok, false);
 
- // ---- popup: Google Meet panel ------------------------------------------------------------------
+ // ---- popup: Google Meet panel: now, the setup steps, the latest calls and three doors into the Calls page -----
  const { window } = new JSDOM(read('popup.html'), { runScripts: 'outside-only' });
- let saved = { meetRecord: false, aiKeys: {} }, requested = null, checked = ''; const popupSent = [];
+ let saved = { meetRecord: false, aiKeys: {} }; const popupSent = [], opened = [];
+ const sampleCalls = [
+  { id: 'c', title: 'Lead call', startedAt: Date.now() - 65000, status: 'recording', live: { phase: 'recording' } },
+  { id: 'd', title: 'Valentina', startedAt: Date.now() - 86400000, endedAt: Date.now() - 86400000 + 2268000, status: 'ready', seen: false, live: { percent: 100 } }];
  window.chrome = {
-  tabs: { query: (_, cb) => cb([{ id: 3, url: 'https://meet.google.com/abc-defg-hij' }]), sendMessage: async () => ({ recording: true, hidden: true }) },
+  tabs: { query: (_, cb) => cb([{ id: 3, url: 'https://meet.google.com/abc-defg-hij' }]), sendMessage: async () => ({ recording: true, hidden: true }), create: o => opened.push(o.url) },
   storage: { local: { get: async d => ({ ...d, ...saved }), set: async v => Object.assign(saved, v) }, onChanged: { addListener: () => {} } },
-  permissions: { contains: async () => false, request: async p => { requested = p; return true; } },
-  runtime: { onMessage: { addListener: () => {} }, sendMessage: async m => (popupSent.push(m.type), m.type === 'callsList') ? { calls: [
-   { id: 'c', title: 'Lead call', startedAt: Date.now() - 65000, status: 'recording', live: { phase: 'recording' } },
-   { id: 'd', title: 'Valentina', startedAt: Date.now() - 86400000, endedAt: Date.now() - 86400000 + 2268000, status: 'ready', seen: false, live: { percent: 100 } }] } : {} }
+  permissions: { contains: async () => false },
+  runtime: { getURL: p => 'chrome-extension://id/' + p, onMessage: { addListener: () => {} }, sendMessage: async m => (popupSent.push(m.type), m.type === 'callsList') ? { calls: sampleCalls } : {} }
  };
- window.fetch = async (url, o) => { checked = url; return { ok: o.headers.authorization === 'Bearer vck_good', status: o.headers.authorization === 'Bearer vck_good' ? 200 : 401, json: async () => ({ error: { message: 'Invalid API key' } }) }; };
+ window.fetch = async () => ({ ok: false, text: async () => '' }); // no private playbooks file
  window.eval(read('tabs.js')); window.eval(read('meet-popup.js'));
  await settle(10);
  const d = window.document;
  assert.equal(d.querySelector('[role=tab][aria-selected=true]').id, 'meet-tab', 'Meet pages open the Google Meet panel');
  assert.equal(d.getElementById('meet-now').hidden, false); assert.match(d.getElementById('meet-now-meta').textContent, /Recording · 1:0\d/);
  assert.equal(d.getElementById('meet-show-bar').hidden, false, 'a hidden recording bar can be shown again');
- assert.match(d.getElementById('meet-calls').textContent, /Valentina.*New/);
+ assert.match(d.getElementById('meet-calls').textContent, /Valentina.*38 min.*New/);
  assert.ok(popupSent.includes('callsSeen'), 'opening the popup clears the new-transcript state');
- const toggle = d.getElementById('meet-record');
- toggle.checked = true; toggle.dispatchEvent(new window.Event('change'));
- await settle(5);
- assert.equal(toggle.checked, false, 'cannot turn on without a key'); assert.equal(d.getElementById('meet-setup').hidden, false);
- d.getElementById('meet-key').value = ' Bearer "vck_bad" ';
- d.getElementById('meet-key-save').click();
- await settle(10);
- assert.match(d.getElementById('meet-status').textContent, /answered 401: Invalid API key\. The key you pasted is 7 characters long/);
- d.getElementById('meet-key').value = 'vck_good';
- d.getElementById('meet-key-save').click();
- await settle(10);
- assert.deepEqual(plain(requested), { origins: ['https://ai-gateway.vercel.sh/*'] }); assert.equal(checked, 'https://ai-gateway.vercel.sh/v1/credits');
- assert.equal(saved.meetRecord, true); assert.equal(saved.aiKeys.gateway, 'vck_good');
+ assert.equal(d.getElementById('meet-setup').hidden, false, 'not set up yet: the two steps show');
+ assert.deepEqual([...d.querySelectorAll('.meet-steps li')].map(li => li.dataset.done), ['false', 'false']);
+ assert.equal(d.querySelectorAll('#meet-app input, #meet-app select').length, 0, 'the popup holds no settings: they live on the Calls page');
+ d.getElementById('meet-setup-go').click(); d.getElementById('meet-open-transcripts').click(); d.getElementById('meet-open-playbooks').click(); d.getElementById('meet-open-settings').click(); d.querySelector('#meet-calls button').click();
+ assert.deepEqual(plain(opened), ['calls.html', 'calls.html#transcripts', 'calls.html#playbooks', 'calls.html#settings', 'calls.html#c'].map(u => 'chrome-extension://id/' + u));
+
+ // ---- the Calls page: setup, Settings, Playbooks and Transcripts ---------------------------------------
+ {
+  const page = new JSDOM(read('calls.html'), { runScripts: 'outside-only', url: 'https://calls.test/calls.html', pretendToBeVisual: true }).window;
+  let stored = { meetRecord: false, aiKeys: {} }, requested = null, checked = '', granted = false, copied = '';
+  const pageSent = [], changed = [];
+  const long = Array.from({ length: 180 }, (_, i) => ({ speaker: i % 2 ? 'b' : 'a', t: i * 20000, end: i * 20000 + 15000, text: 'Line ' + (i + 1) }));
+  const pageCalls = [
+   { id: 'k1', title: 'Lead call', startedAt: Date.now() - 3600000, endedAt: Date.now() - 600000, status: 'ready', seen: true, final: true, turns: long, defaultNames: { a: 'Ana', b: 'You' }, suggestions: [{ t: 60000, kind: 'ask', text: 'Ask the budget', why: 'No number yet' }] },
+   { id: 'k2', title: 'Old call', startedAt: Date.now() - 5 * 86400000, endedAt: Date.now() - 5 * 86400000 + 600000, status: 'ready', seen: true, final: true, turns: [] }];
+  page.scrollTo = () => {};
+  page.SuperChromeCalls = { shots: async () => [], parts: async () => [], audio: async () => null };
+  Object.defineProperty(page.navigator, 'clipboard', { value: { writeText: async text => { copied = text; } } });
+  page.chrome = {
+   storage: { local: { get: async dflt => ({ ...dflt, ...stored }), set: async v => { Object.assign(stored, v); for (const f of changed) f(Object.fromEntries(Object.entries(v).map(([k, newValue]) => [k, { newValue }])), 'local'); } }, onChanged: { addListener: f => changed.push(f) } },
+   permissions: { contains: async () => granted, request: async perms => { requested = perms; granted = true; return true; } },
+   runtime: { getURL: path => 'chrome-extension://id/' + path, onMessage: { addListener: () => {} }, sendMessage: async m => { pageSent.push(m); return m.type === 'callsList' ? { calls: pageCalls } : { ok: true }; } },
+   windows: { getCurrent: async () => ({ id: 5 }) }, sidePanel: { open: async o => { pageSent.push({ type: 'sidePanel', ...o }); } }
+  };
+  page.fetch = async (url, o) => { if (String(url).includes('private/')) return { ok: false, text: async () => '' }; checked = url; const ok = o.headers.authorization === 'Bearer vck_good'; return { ok, status: ok ? 200 : 401, json: async () => ({ error: { message: 'Invalid API key' } }) }; };
+  for (const file of ['calls-transcribe.js', 'calls-playbooks.js', 'calls.js', 'calls-app.js']) page.eval(read(file));
+  await settle(20);
+  const pd = page.document, $ = id => pd.getElementById(id);
+  // Setup: two steps, shown until both are done.
+  assert.equal($('setup').hidden, false); assert.equal($('step-key').dataset.done, 'false'); assert.equal($('step-playbooks').dataset.done, 'false');
+  assert.equal($('meet-key-hint').textContent, 'Not set'); assert.equal($('meet-record').checked, false);
+  $('meet-record').checked = true; $('meet-record').dispatchEvent(new page.Event('change'));
+  await settle(5);
+  assert.equal($('meet-record').checked, false, 'cannot turn on without a key'); assert.equal($('settings-key').hidden, false);
+  const [keyInput] = pd.querySelectorAll('#setup-key input'), [keySave] = pd.querySelectorAll('#setup-key button');
+  keyInput.value = ' Bearer "vck_bad" '; keySave.click();
+  await settle(10);
+  assert.match(pd.querySelector('#setup-key .status').textContent, /answered 401: Invalid API key\. The key you pasted is 7 characters long/);
+  keyInput.value = 'vck_good'; keySave.click();
+  await settle(15);
+  assert.deepEqual(plain(requested), { origins: ['https://ai-gateway.vercel.sh/*'] }); assert.equal(checked, 'https://ai-gateway.vercel.sh/v1/credits');
+  assert.equal(stored.meetRecord, true); assert.equal(stored.aiKeys.gateway, 'vck_good');
+  assert.equal($('step-key').dataset.done, 'true'); assert.equal($('meet-key-hint').textContent, '••••good'); assert.equal($('meet-record').checked, true);
+  assert.equal($('setup').hidden, false, 'one step left');
+  // Playbooks: the prompt for the user's AI, pasted playbooks, and the check once there are some.
+  pd.querySelector('#step-playbooks .copy-prompt').click();
+  await settle(5);
+  assert.match(copied, /^I use SuperChrome/); assert.match(copied, /## Playbook: <short name>/); assert.match(copied, /- \[Open\] <something to do at the start>/); assert.match(copied, /folder named "private" in SuperChrome's extension folder/); assert.match(copied, /## Playbook: Sales or discovery call\nUse when:/);
+  assert.doesNotMatch(copied, /playbooks I already have/); assert.equal(page.location.hash, '#playbooks'); assert.equal(pd.body.dataset.view, 'playbooks'); assert.equal($('prompt-box').hidden, true);
+  assert.match($('copy-status').textContent, /^Copied\./);
+  assert.equal($('nav-playbooks-done').hidden, true); assert.match($('kinds-note').textContent, /^4 kinds of call, all built in/);
+  $('own').value = '## Playbook: 🟡 Mine\nUse when: my calls.\n- [Open] Say hello\n- [Close] Next step with a date'; $('own').dispatchEvent(new page.Event('input'));
+  await new Promise(r => setTimeout(r, 650)); await settle(10);
+  assert.equal(stored.meetPlaybooks, $('own').value); assert.equal($('saved').textContent, 'Saved');
+  assert.equal($('nav-playbooks-done').hidden, false); assert.match($('kinds-note').textContent, /^5 kinds of call, 1 of them yours/);
+  assert.deepEqual([...pd.querySelectorAll('#kinds li')].map(li => [li.firstChild.textContent, li.hasAttribute('data-own')]).at(-1), ['🟡 Mine', true]);
+  assert.equal($('setup').hidden, true, 'both steps done: the setup goes away');
+  pd.querySelector('.hero .copy-prompt').click(); await settle(5);
+  assert.match(copied, /These are the playbooks I already have[\s\S]*## Playbook: 🟡 Mine/, 'the prompt carries the playbooks there are, to improve them');
+  // "Start with the built-in ones" also counts as set up.
+  stored.meetPlaybooks = ''; for (const f of changed) f({ meetPlaybooks: { newValue: '' } }, 'local'); await settle(10);
+  assert.equal($('setup').hidden, false); $('use-builtin').click(); await settle(10);
+  assert.equal(stored.meetPlaybooksDefault, true); assert.equal($('setup').hidden, true);
+  // Settings: every switch saves; the side panel opens in this window.
+  page.location.hash = '#settings'; await settle(5);
+  assert.equal(pd.body.dataset.view, 'settings'); assert.equal(pd.querySelector('.nav a[aria-current=page]').dataset.view, 'settings');
+  for (const [id, key] of [['meet-shots', 'meetShots'], ['meet-checklist', 'meetChecklist'], ['meet-suggest', 'meetSuggest']]) { assert.equal($(id).checked, true); $(id).checked = false; $(id).dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored[key], false); }
+  $('meet-record').checked = false; $('meet-record').dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored.meetRecord, false);
+  $('open-side').click(); await settle(5); assert.deepEqual(plain(pageSent.at(-1)), { type: 'sidePanel', windowId: 5 });
+  // Transcripts: calls by day, the time on the clock, the first 50 turns and more on request.
+  page.location.hash = '#transcripts'; await settle(10);
+  assert.deepEqual([...pd.querySelectorAll('#list .day')].map(li => li.textContent).slice(0, 1), ['Today']); assert.equal(pd.querySelectorAll('#list button').length, 2);
+  assert.equal(pd.querySelectorAll('#detail .turn').length, 50); assert.match(pd.querySelector('#detail .turn time').textContent, /^\d{1,2}:\d\d/); assert.match(pd.querySelector('#detail .turn time').title, /^00:00 into the call$/);
+  assert.match(pd.querySelector('#detail .more').textContent, /Show 100 more.*Show the whole call.*50 of 180 turns shown/);
+  assert.equal(pd.querySelectorAll('#detail .hint-line .rate button').length, 3, 'suggestions can be rated here');
+  pd.querySelector('#detail .more button').click(); await settle(10);
+  assert.equal(pd.querySelectorAll('#detail .turn').length, 150); assert.match(pd.querySelector('#detail .more').textContent, /Show the last 30/);
+  pd.querySelector('#detail .more button').click(); await settle(10);
+  assert.equal(pd.querySelectorAll('#detail .turn').length, 180); assert.equal(pd.querySelector('#detail .more'), null);
+  assert.doesNotMatch(pd.getElementById('detail').textContent, /null|undefined/);
+  page.close();
+ }
 
  const manifest = JSON.parse(read('manifest.json'));
  assert.ok(manifest.permissions.includes('notifications') && manifest.permissions.includes('unlimitedStorage'));
@@ -462,9 +532,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    for (const [name, fg, bg] of pairs) assert.ok(ratio(fg, bg) >= 4.5, `${mode}: ${name} ${fg} on ${bg} is ${ratio(fg, bg).toFixed(2)}:1`);
   }
  }
- assert.ok(d.getElementById('meet-checklist') && d.getElementById('meet-suggest') && d.getElementById('meet-side'), 'the popup has a switch for the checklist, one for suggestions and a way to the side panel');
- assert.equal(d.getElementById('meet-checklist').checked, true);
  assert.ok(fs.existsSync(path.join(dir, 'icons/apps/meet.svg')));
- console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup) and Call Coach (playbooks, checklist, follow-ups, suggestions, panel, contrast).');
+ console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup, the Calls page with setup, playbooks, settings and paged transcripts) and Call Coach (playbooks, checklist, follow-ups, suggestions, ratings, panel, side panel, contrast).');
  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

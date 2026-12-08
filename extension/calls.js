@@ -1,11 +1,24 @@
 (() => {
  const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText;
- const list = document.getElementById('list'), none = document.getElementById('none'), detail = document.getElementById('detail');
+ const list = document.getElementById('list'), detail = document.getElementById('detail');
  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.filter(c => c != null)); return node; };
- const when = call => new Date(call.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
- const length = call => call.endedAt ? T.clock(call.endedAt - call.startedAt) : '';
+ // Transcripts: the list of recorded calls by day, and the call you picked. calls-app.js owns the rest of the page.
+ const PAGE = 50; // turns shown at first; the rest come on request (most people download or copy the transcript)
+ const hour = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+ const minutes = call => call.endedAt ? Math.max(1, Math.round((call.endedAt - call.startedAt) / 60000)) + ' min' : '';
+ // The time on the clock when something was said, with how far into the call as a tooltip.
+ const at = (call, t) => { const time = el('time', { textContent: hour(call.startedAt + t), title: T.clock(t) + ' into the call' }); time.dateTime = new Date(call.startedAt + t).toISOString(); return time; };
+ function dayOf(ms) {
+  const day = new Date(ms), today = new Date(), yesterday = new Date(Date.now() - 86400000);
+  if (day.toDateString() === today.toDateString()) return 'Today';
+  if (day.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return day.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(day.getFullYear() !== today.getFullYear() && { year: 'numeric' }) });
+ }
  const send = message => chrome.runtime.sendMessage(message);
- let calls = [], selected = location.hash.slice(1), editing = '';
+ // The address names a call (#<id>) or one of the page's views.
+ const callInHash = () => { const hash = location.hash.slice(1); return /^(transcripts|playbooks|settings)?$/.test(hash) ? '' : hash; };
+ let calls = [], selected = callInHash(), editing = '';
+ const shown = new Map(); // call id: how many turns are on screen
 
  function save(blob, name) {
   const url = URL.createObjectURL(blob), a = el('a', { href: url, download: name });
@@ -23,9 +36,11 @@
 
  function renderList() {
   list.textContent = '';
-  none.hidden = calls.length > 0;
+  list.closest('.two').toggleAttribute('data-empty', !calls.length);
+  let day = '';
   for (const call of calls) {
-   const button = el('button', { type: 'button' }, el('strong', {}, T.titleOf(call), pillFor(call)), el('small', { textContent: [when(call), length(call), T.withWhom(call)].filter(Boolean).join(' · ') }));
+   if (dayOf(call.startedAt) !== day) { day = dayOf(call.startedAt); list.append(el('li', { className: 'day', textContent: day })); }
+   const button = el('button', { type: 'button' }, el('strong', {}, T.titleOf(call), pillFor(call)), el('small', { textContent: [hour(call.startedAt), minutes(call), T.withWhom(call)].filter(Boolean).join(', ') }));
    if (call.id === selected) button.setAttribute('aria-current', 'true');
    button.addEventListener('click', () => { selected = call.id; history.replaceState(null, '', '#' + call.id); paint(true); });
    list.append(el('li', {}, button));
@@ -87,7 +102,7 @@
  async function renderDetail() {
   const call = calls.find(c => c.id === selected);
   detail.textContent = '';
-  if (!call) { detail.append(el('p', { className: 'empty', textContent: calls.length ? 'Pick a call to read its transcript.' : '' })); return; }
+  if (!call) { detail.append(calls.length ? el('p', { className: 'empty', textContent: 'Pick a call to read its transcript.' }) : el('div', {}, el('h2', { textContent: 'No calls yet' }), el('p', { className: 'empty', textContent: 'Join a Google Meet call. Its transcript shows here when the call ends.' }))); return; }
   if ((call.status === 'ready' || call.status === 'error') && !call.seen) send({ type: 'callsSeen' });
   const turns = call.turns || [];
   const download = el('button', { className: 'action primary', type: 'button', textContent: 'Download transcript (.txt)', disabled: !turns.length });
@@ -101,7 +116,8 @@
    if (remove.dataset.confirm !== 'true') { remove.dataset.confirm = 'true'; remove.textContent = 'Delete transcript and audio for good'; return; }
    await send({ type: 'callDelete', callId: call.id }); selected = ''; history.replaceState(null, '', '#'); refresh(true);
   });
-  detail.append(el('h2', { textContent: T.titleOf(call) }), el('span', { className: 'meta', textContent: [when(call), length(call), T.withWhom(call) && 'with ' + T.withWhom(call)].filter(Boolean).join(' · ') }));
+  const range = hour(call.startedAt) + (call.endedAt ? ' to ' + hour(call.endedAt) : '');
+  detail.append(el('h2', { textContent: T.titleOf(call) }), el('span', { className: 'meta', textContent: [new Date(call.startedAt).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), range, minutes(call), T.withWhom(call) && 'with ' + T.withWhom(call)].filter(Boolean).join(', ') }));
 
   // Where it stands, in one line (and a bar while transcribing).
   if (call.status !== 'ready') {
@@ -135,21 +151,32 @@
    paintRate(); row.append(...buttons, note);
    return row;
   };
-  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `Suggested at ${T.clock(s.t)} · ${KIND[s.kind] || 'Suggestion'}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null, rating(s));
+  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `${KIND[s.kind] || 'Suggestion'}, suggested at ${hour(call.startedAt + s.t)}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null, rating(s));
+  // A screenshot is a small picture in the flow; a click opens it full size.
   const picture = shot => {
    if (shot.hint) return hint(shot);
    const url = URL.createObjectURL(shot.blob);
-   return el('figure', { className: 'shot' }, el('a', { href: url, target: '_blank', title: 'Open full size' }, el('img', { src: url, alt: `Screenshot of the call at ${T.clock(shot.t)}`, loading: 'lazy' })), el('figcaption', { textContent: `Screenshot · ${T.clock(shot.t)}` }));
+   return el('figure', { className: 'shot' }, at(call, shot.t), el('span', { textContent: 'Screenshot' }), el('a', { href: url, target: '_blank', title: 'Open full size' }, el('img', { src: url, alt: `Screenshot of the call at ${hour(call.startedAt + shot.t)}`, loading: 'lazy' })));
   };
   let nextShot = 0;
-  const order = speakerOrder(call);
-  for (const [i, turn] of turns.entries()) {
+  const order = speakerOrder(call), count = Math.min(turns.length, shown.get(call.id) || PAGE);
+  for (const [i, turn] of turns.slice(0, count).entries()) {
    while (nextShot < shots.length && shots[nextShot].t <= turn.t) detail.append(picture(shots[nextShot++]));
    const gap = i ? T.gapBefore(turns, i) : 0;
    if (gap) detail.append(el('div', { className: 'gap', textContent: T.gapLabel(gap) }));
-   detail.append(el('div', { className: 'turn' }, el('time', { textContent: T.clock(turn.t) }), el('b', { className: 'c' + (order.indexOf(turn.speaker) % 6), textContent: T.nameOf(call, turn.speaker) }), el('p', { textContent: turn.text })));
+   detail.append(el('div', { className: 'turn' }, at(call, turn.t), el('b', { className: 'c' + (order.indexOf(turn.speaker) % 6), textContent: T.nameOf(call, turn.speaker) }), el('p', { textContent: turn.text })));
   }
-  while (nextShot < shots.length) detail.append(picture(shots[nextShot++]));
+  if (count < turns.length) {
+   // The rest of the call: more of it, or all of it.
+   const left = turns.length - count, step = Math.min(left, 100);
+   const more = el('button', { className: 'action', type: 'button', textContent: left > step ? `Show ${step} more` : `Show the last ${left}` });
+   // Redrawing must not move the page under the reader.
+   const grow = async to => { const y = scrollY; shown.set(call.id, to); await paint(true); scrollTo(0, y); };
+   more.addEventListener('click', () => grow(count + step));
+   const all = left > step ? el('button', { className: 'action', type: 'button', textContent: 'Show the whole call' }) : null;
+   all?.addEventListener('click', () => grow(turns.length));
+   detail.append(el('div', { className: 'more' }, more, all, el('span', { className: 'small', textContent: `${count} of ${turns.length} turns shown, up to ${hour(call.startedAt + turns[count - 1].t)}. Download and Copy always give the whole call.` })));
+  } else while (nextShot < shots.length) detail.append(picture(shots[nextShot++]));
   if (!turns.length && call.status === 'ready') detail.append(el('p', { className: 'empty', textContent: 'No speech was found in this recording.' }));
 
   // Audio is kept: one recording per session of the call, to listen back or download.
@@ -186,7 +213,7 @@
   if (!selected && calls[0]) selected = calls[0].id;
   await paint(force);
  }
- addEventListener('hashchange', () => { selected = location.hash.slice(1); refresh(true); });
+ addEventListener('hashchange', () => { const call = callInHash(); if (call && call !== selected) { selected = call; refresh(true); } });
  chrome.runtime.onMessage.addListener(message => { if (message?.type === 'meetProgress') refresh(); });
  refresh(true);
  setInterval(() => { if (calls.some(c => c.status === 'recording' || c.status === 'transcribing')) refresh(); }, 2000);

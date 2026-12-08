@@ -113,20 +113,18 @@ textarea.field{padding:9px 11px;line-height:1.5;resize:vertical}
 #dismiss-helper{min-height:26px;width:26px;padding:0;border:0;background:none;font-size:18px;color:var(--muted)}
 
 /* Google Meet */
-.meet-setup{padding:16px;margin-bottom:12px}
-.setup-top{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px}
-.setup-top strong{display:block;font-size:15px;letter-spacing:-.2px}
-.setup-top span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
-.steps{list-style:none;margin:0 0 14px;padding:0;counter-reset:s}
-.steps li{position:relative;padding:0 0 14px 34px;counter-increment:s}
-.steps li::before{content:counter(s);position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:var(--wash);color:var(--accent);font-size:11.5px;font-weight:750;display:grid;place-items:center}
-.steps li:not(:last-child)::after{content:"";position:absolute;left:10.5px;top:26px;bottom:4px;width:1px;background:var(--line)}
-.steps strong,.steps label{display:block;font-size:12.5px;font-weight:650;color:var(--text)}
-.steps span{display:block;font-size:11.5px;color:var(--muted)}
-.steps .field{margin-top:7px}
+.meet-setup{display:flex;flex-direction:column;gap:10px;padding:14px;margin-bottom:12px}
+.meet-setup>strong{font-size:13.5px}
+.meet-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.meet-steps li{display:flex;align-items:flex-start;gap:9px}
+.meet-steps i{flex:none;width:18px;height:18px;margin-top:1px;border-radius:50%;border:1.5px solid var(--muted)}
+.meet-steps i{position:relative}
+.meet-steps li[data-done=true] i{border-color:var(--ok);background:var(--ok)}
+.meet-steps li[data-done=true] i::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid var(--surface);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.meet-steps b{display:block;font-size:12.5px;font-weight:650}
+.meet-steps small{display:block;font-size:11.5px;color:var(--muted);font-weight:500}
+.meet-steps li[data-done=true] b{color:var(--muted)}
 .meet-setup>button{width:100%}
-.meet-setup>small{margin-top:10px}
-#meet-app[data-nokey=true] .meet-main,#meet-app[data-nokey=true] .meet-transcripts:has(#meet-calls:empty){display:none}
 #meet-status{margin:0 0 10px}
 .meet-now{display:flex;align-items:center;gap:11px;padding:12px;margin-bottom:4px;border-radius:12px;background:var(--dangerwash)}
 .meet-dot{width:10px;height:10px;border-radius:50%;background:var(--danger);flex:none;animation:pulse 1.6s infinite}
@@ -153,15 +151,12 @@ textarea.field{padding:9px 11px;line-height:1.5;resize:vertical}
 .meet-pill.new{background:var(--accent);color:var(--accent-ink)}
 .meet-pill.error,.meet-pill.rec{background:var(--dangerwash);color:var(--danger)}
 #meet-calls-empty{padding:12px;font-size:12px;color:var(--muted)}
-.meet-main{margin-top:12px}
-.meet-settings{padding:2px 12px}
-.meet-main .wide,.meet-main .meet-settings{grid-column:1/-1}
-.meet-main .sec-h{margin:6px 0 -2px}
-.tile .tile-h{font-size:12.5px}
-.meet-main .tile.wide{min-height:0;cursor:default}
-.meet-coach-note{margin:-2px 2px 0;font-size:11.5px;color:var(--muted)}
-.meet-coach-note .link{display:inline;min-height:0;padding:0;border:0;background:none;color:var(--accent);font-size:11.5px}
-.meet-coach-note .link:hover{text-decoration:underline}
+.meet-doors{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.meet-doors button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:0;padding:11px 11px 10px;border-radius:12px;background:var(--surface);border:1px solid var(--line2);text-align:left}
+.meet-doors button:hover{border-color:var(--accent);background:var(--wash)}
+.meet-doors svg{width:18px;height:18px;margin-bottom:4px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.meet-doors b{font-size:12.5px;font-weight:650}
+.meet-doors small{font-size:11px;font-weight:500;color:var(--muted);line-height:1.3}
 .set-row{display:flex;align-items:center;gap:8px;min-height:44px;font-size:12px}
 .set-row+.set-row{border-top:1px solid var(--line2)}
 .set-row>label,.set-row>span{flex:1;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}

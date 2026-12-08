@@ -56,7 +56,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   let detail = '';
   try { detail = (await response.json())?.error?.message || ''; } catch { /* no body */ }
   const status = response.status;
-  const e = new Error(status === 401 || status === 403 ? 'Vercel AI Gateway rejected the API key. Paste it again in SuperChrome, Google Meet.'
+  const e = new Error(status === 401 || status === 403 ? 'Vercel AI Gateway rejected the API key. Paste it again in Calls, Settings.'
    : status === 402 || status === 429 ? `Vercel AI Gateway says the key is out of credit, over its budget or rate limited. ${detail}`.trim()
    : detail || `Vercel AI Gateway answered ${status}.`);
   e.code = status === 401 || status === 403 ? 'auth' : status === 402 || status === 429 ? 'rate' : 'provider';
@@ -125,7 +125,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    for (const part of (await S.parts(callId)).filter(p => p.track === 'part')) {
     if (!part.done || part.status !== 'pending' || blocked) continue;
     if ((part.voicedMs || 0) < MIN_VOICE_MS) { await S.put('parts', { ...part, status: 'silent', lines: [] }); continue; }
-    if (!key) { blocked = 'Add your Vercel AI Gateway API key in SuperChrome, Google Meet.'; continue; }
+    if (!key) { blocked = 'Add your Vercel AI Gateway API key in Calls, Settings.'; continue; }
     try {
      const result = await transcribe(await S.audio(callId, 'part', part.seg), key, meetLanguage);
      await S.put('parts', { ...(await S.get('parts', part.key)), status: 'done', error: '', lines: T.linesFrom(result, part.startMs, `p${part.seg}:`) });
@@ -151,7 +151,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    // 2. The whole call in one diarized request per session, for consistent speakers.
    const sessions = (await S.parts(callId)).filter(p => p.track === 'full').sort((a, b) => a.seg - b.seg);
    let finalLines = [], finalError = blocked;
-   if (!key) finalError = 'Add your Vercel AI Gateway API key in SuperChrome, Google Meet.';
+   if (!key) finalError = 'Add your Vercel AI Gateway API key in Calls, Settings.';
    else if (!finalError && sessions.some(s => (s.voicedMs || 0) >= MIN_VOICE_MS)) {
     const durationMs = (call.endedAt || Date.now()) - call.startedAt;
     await updateCall(callId, c => ({ progress: { ...(c.progress || {}), finalStartedAt: Date.now(), etaMs: Math.max(8000, durationMs / 80) } }));
