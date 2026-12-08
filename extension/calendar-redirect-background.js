@@ -14,7 +14,9 @@
       const s = await chrome.storage.local.get({ labsEnabled: false, calendarToNotion: true });
       if (s.labsEnabled !== true || s.calendarToNotion === false) return;
       const before = (await chrome.webNavigation.getFrame({ tabId, frameId: 0 }).catch(() => null))?.url || '';
-      await chrome.tabs.update(tabId, { url: 'cron://' });
+      // A bare cron:// does nothing while Notion Calendar runs in the background with its window closed;
+      // cron://showEvent brings the window back, and launches the app when it is fully quit.
+      await chrome.tabs.update(tabId, { url: 'cron://showEvent' });
       // Close only the empty tab the user opened for Calendar, and only once Notion Calendar takes focus.
       // While Chrome still asks "Open Notion Calendar?", Chrome keeps focus and the tab stays.
       if (!EMPTY.test(before)) return;
