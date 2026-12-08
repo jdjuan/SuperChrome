@@ -92,7 +92,7 @@
  }
 
  // ---- call names: who was in the call ----------------------------------------------------------
- const NOT_A_NAME = /^(you|other speaker|speaker( \d+)?)$/i;
+ const NOT_A_NAME = /^(you|other speaker|speaker( \d+)?|devices)$/i; // "devices" was an icon read as a name in older calls
  // You: the name you were given before, the name your speaker matched, or the tile that talked with your microphone.
  function selfOf(call) {
   if (call.selfName) return call.selfName;
@@ -145,6 +145,15 @@
  const gapLabel = ms => `No speech for ${Math.round(ms / 60000)} min`;
  const nameOf = (call, speaker) => call.names?.[speaker] || call.defaultNames?.[speaker] || 'Speaker';
 
+ // What Call Coach kept: the kind of call, what the checklist covered, who promised what, and the suggestions shown.
+ function coachText(call) {
+  const coach = call.coach || {}, items = coach.items || [], missed = items.filter(i => !i.done).map(i => i.text), lines = [];
+  if (items.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : ''));
+  if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
+  if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${s.used === true ? ' (used)' : s.used === false ? ' (dismissed)' : ''}`));
+  return lines.join('\n');
+ }
+
  function toText(call) {
   const turns = call.turns || [];
   const head = [titleOf(call), withWhom(call) && 'With ' + withWhom(call), new Date(call.startedAt).toLocaleString(), call.endedAt ? 'Length: ' + clock(call.endedAt - call.startedAt) : ''].filter(Boolean).join('\n');
@@ -152,8 +161,9 @@
    const gap = i ? gapBefore(turns, i) : 0;
    return (gap ? `(${gapLabel(gap)})\n\n` : '') + `[${clock(t.t)}] ${nameOf(call, t.speaker)}: ${t.text}`;
   });
-  return head + '\n\n' + body.join('\n\n') + '\n';
+  const coach = coachText(call);
+  return head + (coach ? '\n\n' + coach : '') + '\n\n' + body.join('\n\n') + '\n';
  }
 
- globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, clock, gapBefore, gapLabel, nameOf };
+ globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, clock, gapBefore, gapLabel, nameOf };
 })();

@@ -4,14 +4,14 @@
  const toggle = $('meet-record');
  if (!toggle) return;
  const setup = $('meet-setup'), keyInput = $('meet-key'), keySave = $('meet-key-save'), keyChange = $('meet-key-change');
- const status = $('meet-status'), language = $('meet-language'), shots = $('meet-shots'), suggestions = $('meet-suggest');
+ const status = $('meet-status'), language = $('meet-language'), shots = $('meet-shots'), suggestions = $('meet-suggest'), checklist = $('meet-checklist');
  const now = $('meet-now'), nowTitle = $('meet-now-title'), nowMeta = $('meet-now-meta'), nowTrack = $('meet-now-track'), nowFill = $('meet-now-fill'), showBar = $('meet-show-bar');
  const list = $('meet-calls'), empty = $('meet-calls-empty'), count = $('meet-calls-count'), keyHint = $('meet-key-hint'), panel = $('meet-app');
  const ORIGIN = 'https://ai-gateway.vercel.sh/*';
  const say = text => { status.textContent = text; };
  const open = id => chrome.runtime.sendMessage({ type: 'openCall', callId: id });
  const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
- let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetLanguage: '', aiKeys: {} }, activeTab = null;
+ let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetChecklist: true, meetLanguage: '', aiKeys: {} }, activeTab = null;
 
  async function hasKey() {
   try { return !!settings.aiKeys?.gateway && await chrome.permissions.contains({ origins: [ORIGIN] }); } catch { return false; }
@@ -21,6 +21,7 @@
   toggle.disabled = false; language.disabled = false;
   shots.checked = settings.meetShots !== false; shots.disabled = false;
   suggestions.checked = settings.meetSuggest !== false; suggestions.disabled = false;
+  checklist.checked = settings.meetChecklist !== false; checklist.disabled = false;
   language.value = settings.meetLanguage || '';
   // Without a key the panel is the setup guide; with one, the last characters show which key is in use.
   const key = await hasKey();
@@ -71,6 +72,10 @@
  suggestions.addEventListener('change', async () => {
   await chrome.storage.local.set({ meetSuggest: suggestions.checked });
   say(suggestions.checked ? 'Suggestions on. You only see one when there is something worth asking or saying.' : 'Suggestions off.');
+ });
+ checklist.addEventListener('change', async () => {
+  await chrome.storage.local.set({ meetChecklist: checklist.checked });
+  say(checklist.checked ? 'Call checklist on. It shows on your next recorded call.' : 'Call checklist off.');
  });
  $('meet-playbooks').addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('playbooks.html') }));
  language.addEventListener('change', () => chrome.storage.local.set({ meetLanguage: language.value }));
@@ -132,10 +137,11 @@
  chrome.storage.local.get(settings).then(s => { settings = s; return paint(); }).catch(() => say('Could not read the Google Meet settings. Reopen SuperChrome to retry.'));
  chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  for (const key of ['meetRecord', 'meetShots', 'meetSuggest', 'meetLanguage', 'aiKeys']) if (changes[key]) settings[key] = changes[key].newValue;
+  for (const key of ['meetRecord', 'meetShots', 'meetSuggest', 'meetChecklist', 'meetLanguage', 'aiKeys']) if (changes[key]) settings[key] = changes[key].newValue;
   if (changes.meetRecord) toggle.checked = settings.meetRecord === true;
   if (changes.meetShots) shots.checked = settings.meetShots !== false;
   if (changes.meetSuggest) suggestions.checked = settings.meetSuggest !== false;
+  if (changes.meetChecklist) checklist.checked = settings.meetChecklist !== false;
   if (changes.aiKeys) paint();
  });
  chrome.runtime.onMessage.addListener(message => { if (message?.type === 'meetProgress') refresh(); });

@@ -1,6 +1,7 @@
 (() => {
  // Call playbooks page: the private file (read-only, if it exists) and the user's own playbooks (saved as they type).
  const own = document.getElementById('own'), saved = document.getElementById('saved');
+ document.getElementById('builtin').textContent = globalThis.SuperChromePlaybooks.BUILTIN.trim();
  fetch(chrome.runtime.getURL('private/call-playbooks.md'))
   .then(response => (response.ok ? response.text() : ''))
   .catch(() => '')

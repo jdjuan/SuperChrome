@@ -1,0 +1,126 @@
+(() => {
+ if (globalThis.SuperChromePlaybooks) return;
+ // Call playbooks: one per kind of call. A playbook is plain text the user can edit:
+ //   ## Playbook: Sales call
+ //   Use when: a new lead asks about my service.
+ //   Title hints: sales, discovery          (words in the meeting's title that pick this playbook at once)
+ //   Usual length: 45                        (minutes)
+ //   - [Open] Introduce yourself             (checklist items; the word in brackets is the stage of the call)
+ //   - [Close] Next step with a date
+ //   Anything else is notes and facts the AI may use.
+ // The built-in ones below work for anyone; a playbook with the same name in the user's own text replaces it.
+ const GENERIC = 'Any call';
+ const BUILTIN = `## Playbook: Any call
+Use when: no other playbook matches the call.
+- [Open] Introduce yourself if you haven't met
+- [Open] Say what this call is for and agree on it
+- [Open] Check how much time they have
+- [During] Ask what they want from this call before you explain
+- [Close] Recap what was decided
+- [Close] Every promise has an owner and a date
+- [Close] Next step with a date
+
+## Playbook: Sales or discovery call
+Use when: someone who is not a client yet asks about what you sell.
+Title hints: sales, discovery, demo, intro call
+Usual length: 45
+- [Open] Introduce yourself
+- [Open] Say the plan for the call and check their time
+- [Open] Ask how they found you
+- [Discover] What they sell and how sales come in today
+- [Discover] The problem, in their words
+- [Discover] What they tried before
+- [Discover] What success looks like for them
+- [Discover] Who decides, who else approves and what they need to see
+- [Discover] A date or deadline coming up
+- [Present] Show how you would solve it
+- [Present] Price for their case
+- [Close] Ask what they think and what holds them back
+- [Close] Every promise has an owner and a date
+- [Close] Next step with a date
+Never invent prices or promises.
+
+## Playbook: Meeting a new colleague
+Use when: a first conversation with someone at work: onboarding, welcome meeting, coffee chat.
+Title hints: onboarding, onbording, welcome, coffee chat, meet and greet, intro with
+Usual length: 30
+- [Open] Introduce yourself in 30 seconds
+- [Open] Say what you would like from this call
+- [Know them] Their role and what they work on now
+- [Know them] What is hard for them right now
+- [Know them] Something in common outside work
+- [Your place] How you can help them
+- [Your place] How they like to work and be reached
+- [Your place] Who else you should meet
+- [Close] Ask your open questions
+- [Close] Every promise has an owner and a date
+- [Close] Next step with a date
+
+## Playbook: Job interview
+Use when: the user is interviewed for a job: recruiter, hiring manager, technical or culture interview.
+Title hints: interview, entrevista
+Usual length: 45
+- [Open] Check how much time they have
+- [During] The team and what success looks like in 6 months
+- [During] How the role is measured
+- [During] The main challenges right now
+- [During] Work setup: remote, time zone
+- [During] Salary range and currency
+- [Close] The process and who decides
+- [Close] Next step with a date
+Suggest a concrete example from the user's work when a question invites one (only from what the user said earlier in the call; never invent experience).
+`;
+
+ const norm = text => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+ function parse(markdown) {
+  const out = [];
+  let current = null;
+  for (const raw of String(markdown || '').split(/\r?\n/)) {
+   const head = raw.match(/^##\s*Playbook:\s*(.+?)\s*$/i);
+   if (head) { current = { name: head[1].slice(0, 80), useWhen: '', hints: [], minutes: 0, items: [], notes: [] }; out.push(current); continue; }
+   if (!current) continue;
+   const line = raw.trim();
+   const item = line.match(/^[-*]\s*\[([^\]]{0,24})\]\s*(.+)$/);
+   if (item) { const stage = item[1].trim(); current.items.push({ stage: !stage || /^x$/i.test(stage) ? 'Checklist' : stage, text: item[2].trim().slice(0, 120) }); continue; }
+   let m;
+   if ((m = line.match(/^Title hints?:\s*(.*)$/i))) { current.hints = m[1].split(',').map(norm).filter(Boolean); continue; }
+   if ((m = line.match(/^Usual length:\s*(\d+)/i))) { current.minutes = Math.min(600, Number(m[1])); continue; }
+   if (/^Checklist:\s*$/i.test(line)) continue;
+   if (!current.useWhen && (m = line.match(/^Use when:\s*(.*)$/i))) current.useWhen = m[1];
+   current.notes.push(raw);
+  }
+  return out;
+ }
+
+ // Every playbook the user has: built-in ones, then their own. The same name later replaces the earlier one.
+ function library(...texts) {
+  const byName = new Map();
+  for (const type of [BUILTIN, ...texts].flatMap(parse)) byName.set(norm(type.name), type);
+  return [...byName.values()];
+ }
+ const find = (types, name) => types.find(t => norm(t.name) === norm(name)) || null;
+ const generic = types => find(types, GENERIC) || types[0] || { name: GENERIC, useWhen: '', hints: [], minutes: 0, items: [], notes: [] };
+
+ // The playbook a meeting title points to: the longest hint found in it wins; on a tie, the user's own playbook.
+ function guess(types, title) {
+  const text = ' ' + norm(title) + ' ';
+  let best = null, length = 0;
+  for (const type of types) for (const hint of type.hints) if (hint.length >= length && text.includes(' ' + hint + ' ')) { best = type; length = hint.length; }
+  return best;
+ }
+
+ // The checklist of a call. Items already ticked keep their tick when the playbook changes and the item is in both.
+ function checklist(type, previous = []) {
+  const before = new Map(previous.map(item => [norm(item.text), item]));
+  return (type?.items || []).slice(0, 40).map((item, i) => {
+   const old = before.get(norm(item.text));
+   return { id: 'c' + (i + 1), stage: item.stage, text: item.text, done: !!old?.done, ...(old?.by && { by: old.by }), ...(old?.t != null && { t: old.t }) };
+  });
+ }
+
+ // What the AI reads: each playbook's name and notes (never the checklists; the call's own goes separately).
+ const forModel = types => types.map(type => `## Playbook: ${type.name}\n${type.notes.join('\n').trim()}`.trim()).join('\n\n');
+
+ globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, parse, library, find, generic, guess, checklist, forModel, norm };
+})();

@@ -10,12 +10,23 @@
     for(let node=host.parentElement;node;node=node.parentElement){const color=rgba(getComputedStyle(node).backgroundColor);if(color&&color[3]>0)backgrounds.push(color);}
     let rgb=globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches?[18,18,18]:[255,255,255];
     for(const color of backgrounds.reverse())rgb=rgb.map((v,i)=>color[i]*color[3]+v*(1-color[3]));
-    const linear=rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});
-    return .2126*linear[0]+.7152*linear[1]+.0722*linear[2]>.35?'light':'dark';
+    return bright(rgb)?'light':'dark';
   }
-  function apply(host){
+  function bright(rgb){const linear=rgb.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;});return .2126*linear[0]+.7152*linear[1]+.0722*linear[2]>.35;}
+  // What is painted at a point of the page, for overlays on sites whose background is an inner element
+  // (Google Meet's call screen is dark while its page background is not set). null when nothing there has a color.
+  function at(x,y,ignore){
+    for(const node of document.elementsFromPoint?.(x,y)||[]){
+      if(node===ignore||ignore?.contains?.(node))continue;
+      const color=rgba(getComputedStyle(node).backgroundColor);
+      if(color&&color[3]>=.5)return bright(color)?'light':'dark';
+    }
+    return null;
+  }
+  // forced: 'light' or 'dark' when the caller measured the background itself (see at).
+  function apply(host,forced){
     if(!host?.isConnected)return;
-    const theme=mode(host);
+    const theme=forced==='light'||forced==='dark'?forced:mode(host);
     if(host.dataset.superchromeTheme===theme)return;
     host.dataset.superchromeTheme=theme;
     host.style.setProperty('color-scheme',theme);
@@ -31,5 +42,5 @@
     .pill{border-color:var(--sc-border,#bdc8da)}.pill button{color:var(--sc-accent,#294cc7)}
   `;
   function attach(host,shadow){const style=document.createElement('style');style.textContent=css;shadow.append(style);apply(host);}
-  globalThis.SuperChromeTheme={apply,attach};
+  globalThis.SuperChromeTheme={apply,attach,at};
 })();

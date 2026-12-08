@@ -1,33 +1,77 @@
 (() => {
  if (globalThis.SuperChromeCallSuggest) return;
- // Live suggestions during a recorded Meet call. Every 2 minutes, when a new piece of the call has been transcribed,
- // a small model reads the whole transcript so far (plus the user's call playbooks) and answers whether there is ONE
- // thing worth showing now: a question to ask, something to clarify, a point to mention or something to confirm.
- // Most of the time the answer is nothing, and nothing is shown.
+ // Call Coach, the thinking part. Every minute, when a new piece of the call has been transcribed, a small model
+ // reads the whole transcript so far with the call's playbook and checklist, and answers four things:
+ //  - which checklist items are now covered,
+ //  - what each person promised to do, and by when (follow-ups),
+ //  - which playbook fits, while the call still has none,
+ //  - whether there is ONE thing worth showing now: a question to ask, something to clarify, mention or confirm.
+ // Most of the time there is nothing to show, and nothing is shown.
  const MODEL = 'anthropic/claude-haiku-5.5';
- const MIN_WORDS = 60, NEW_WORDS = 40, MIN_CONFIDENCE = 0.75, MAX_TRANSCRIPT = 60000;
+ const MIN_WORDS = 60, NEW_WORDS = 25, MIN_CONFIDENCE = 0.7, MAX_TRANSCRIPT = 60000;
+ // Pacing: nothing while people are still saying hello, and a pause after each suggestion unless the new one can't wait.
+ const QUIET_START_MS = 2 * 60 * 1000, PAUSE_MS = 3 * 60 * 1000, URGENT_PAUSE_MS = 100 * 1000, URGENT_WINDOW_MS = 6 * 60 * 1000;
  const KINDS = ['ask', 'clarify', 'mention', 'confirm'];
 
- const SYSTEM = `You quietly help the user during a live video call. Every 2 minutes you get the transcript so far.
+ const SYSTEM = `You quietly coach the user during a live video call. Every minute you get the transcript so far.
 Speaker names can be imperfect: "Other speaker" is anyone but the user. The user is marked "(the user)".
+The transcript is about a minute behind the conversation.
 
-Decide whether there is ONE thing worth putting on the user's screen right now:
+You answer with four things.
+
+1. "covered": ids of checklist items that are now clearly done in the transcript (the user did it, or the answer
+came up by itself). Only items listed as open. Be strict: a topic merely touched is not covered. "Every promise has
+an owner and a date" is covered only when no follow-up is left without a date near the end of the call.
+
+2. "followups": what must happen AFTER this call because someone said they will do it: send a document or a
+sample, give access, ask someone and come back with an answer, decide, pay, book, schedule a meeting. It is the
+full current list. Never include: what will be covered later in this same call, something being done right now,
+small talk, curiosities ("I'll check if we have other Colombians"), or vague wishes ("maybe", "hopefully").
+Keep every earlier follow-up with the same words; only add new ones, fill in "when" once a date is said, and
+drop one that was done during the call or called off. "who" is the first name of the person who will do it, or
+"me" for the user. "when" is the date or time as it was said ("tomorrow", "Thursday", "in an hour"), or null if
+none was given. "what" is always in English, at most 8 words. At most 6. None means [].
+
+3. "call_type": the name of the playbook that fits this call, copied exactly, or null if none clearly fits.
+
+4. ONE suggestion to put on the user's screen now, or none. Kinds:
 - ask: a question the user should ask,
-- clarify: something said that is vague or ambiguous and matters (a date, a number, who decides, what "soon" means),
-- mention: a point the user should bring up (an answer to an objection, something they planned to cover),
+- clarify: something said that is vague, ambiguous or contradictory and matters (a date, a number, who decides),
+- mention: a point the user should bring up (an answer to an objection, a fact from the playbook),
 - confirm: something to agree on before the call ends (next step, date, price, who does what).
 
-Most of the time the right answer is nothing. Only suggest when it is clearly useful at this moment, specific to this
-conversation, not already covered or answered in the transcript, and not one of the earlier suggestions. If a playbook
-matches the call, prefer what it says must be covered and use its facts; never invent facts, prices or promises.
-No small talk, no generic advice, nothing the user already said or did.
+Suggest in this order of priority, only when it applies right now:
+a. A follow-up without a date, made in the last two minutes, that matters for what the user wants from this call.
+   If someone else promised ("I'll send it", "I need to ask my boss", "we'll let you know"), suggest asking when.
+   If the user promised, suggest saying when. Once per promise; never for small things, and never for something
+   that is happening now or later in this same call.
+b. Someone needs another person's approval or decision: ask who decides, what they need to see, and by when.
+c. The other person asks whether the user has questions, or the user says they have none, while checklist items
+   are open: suggest the most valuable open one as a question.
+d. A question the user asked that was never answered, if it still matters.
+e. Checklist timing. Items of the first stage belong in the first 3 minutes: if the user has not introduced
+   themselves to someone they have not met, has not said what the call is for, or has not checked how much time
+   there is, suggest the first one missing. If the user is explaining or presenting while items about understanding
+   the other person are open, suggest the most important one. When the call is wrapping up, or little planned time
+   is left, suggest the open closing items: next step with a date first.
+f. Anything else clearly useful at this moment: an objection the playbook answers, a vague date or number.
 
-Write "text" (what the user may say or ask) in the language the people in the call speak; a call in Spanish gets Spanish.
-"why" is a short private note for the user, in English. "text": at most 14 words, addressed to the user,
-starting with a verb. "why": at most 20 words. Later in the call, favour next steps and confirmations.
+Set "urgent" to true only for a or b, or when the call is clearly ending with the next step still open.
+One reminder per open point: after you suggested setting a date for something, do not suggest it again, except one
+last time when people are saying goodbye.
+
+Rules for the suggestion: specific to this conversation, about what is being said now (not something already
+answered or that the other person is answering), never an earlier suggestion again, not even in other words,
+unless the call is ending and it is still open. Use the playbook's facts; never invent facts, prices or promises.
+No small talk, no generic advice. When nothing fits, "suggest" is false: that is the most common answer after
+the first minutes.
+
+Write "text" (what the user may say or ask) in the language the people in the call speak; a call in Spanish gets
+Spanish. At most 14 words, addressed to the user, starting with a verb. "why" is a short private note for the
+user, in English, at most 20 words.
 
 Reply with JSON only, no other text:
-{"language": "<language the people speak, e.g. Spanish>", "playbook": "<the matching playbook's name, or null>", "suggest": true or false, "kind": "ask|clarify|mention|confirm", "text": "...", "why": "...", "confidence": 0.0 to 1.0}`;
+{"language": "<language spoken>", "call_type": "<playbook name or null>", "covered": ["c1"], "followups": [{"who": "me", "what": "...", "when": null}], "suggest": true or false, "kind": "ask|clarify|mention|confirm", "text": "...", "why": "...", "urgent": true or false, "confidence": 0.0 to 1.0}`;
 
  const words = text => (text.match(/\S+/g) || []).length;
  const norm = text => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -50,33 +94,62 @@ Reply with JSON only, no other text:
   return { total, ready: total >= MIN_WORDS && total - (call.suggestWords || 0) >= NEW_WORDS };
  }
 
- function request(call, T, playbooks, now = Date.now()) {
+ // options: { playbooks: text of every playbook, names: their names, wantType: the call has no playbook yet }
+ function request(call, T, options = {}, now = Date.now()) {
+  const coach = call.coach || {}, items = coach.items || [];
   const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}`).join('\n') || '(none)';
+  const open = items.filter(i => !i.done).map(i => `- ${i.id} [${i.stage}] ${i.text}`).join('\n') || '(none)';
+  const done = items.filter(i => i.done).map(i => `- [${i.stage}] ${i.text}`).join('\n') || '(none)';
+  const promised = (coach.followups || []).map(f => `- ${f.mine ? 'me' : f.who}: ${f.what} (${f.when || 'no date yet'})`).join('\n') || '(none)';
+  const elapsed = now - call.startedAt, planned = (coach.plannedMin || 0) * 60000;
   const user = [
    `Call title: ${T.titleOf(call)}`,
    `Other people in the call: ${T.peopleOf(call).join(', ') || 'unknown'}`,
    `The user: ${T.selfOf(call) || 'unknown name'}`,
-   `Time into the call: ${T.clock(now - call.startedAt)}`,
+   `Time into the call: ${T.clock(elapsed)}` + (planned ? `. Planned length: ${coach.plannedMin} minutes (${elapsed >= planned ? 'over time' : Math.ceil((planned - elapsed) / 60000) + ' minutes left'}).` : ''),
+   `This call's playbook: ${coach.type || 'none yet'}` + (options.wantType ? ` (choose "call_type" from: ${(options.names || []).join(' | ') || 'none'})` : ' (chosen; answer "call_type" with the same name)'),
+   `Checklist, still open (answer "covered" with these ids):\n${open}`,
+   `Checklist, already done:\n${done}`,
+   `Follow-ups so far (keep their wording):\n${promised}`,
    `Earlier suggestions (never repeat these):\n${earlier}`,
-   `Call playbooks:\n${playbooks.trim() || '(none: be extra strict, suggest only clear gaps)'}`,
+   `Call playbooks:\n${String(options.playbooks || '').trim() || '(none: be extra strict, suggest only clear gaps)'}`,
    `Transcript so far:\n${transcriptOf(call, T)}`
   ].join('\n\n');
-  return { model: MODEL, max_tokens: 1500, temperature: 0.2, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] };
+  return { model: MODEL, max_tokens: 2000, temperature: 0.2, messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }] };
  }
 
- // The model's answer, or null when there is nothing worth showing.
+ // Whether a suggestion may show now: not in the first minutes, and not right after another one. An urgent one waits
+ // less, but never comes back to back, and no more than two in six minutes (no nagging when a call runs out).
+ function paced(call, urgent, t) {
+  const all = call.suggestions || [], last = all.at(-1);
+  if (t < QUIET_START_MS) return false;
+  if (!last) return true;
+  if (!urgent) return t - last.t >= PAUSE_MS;
+  return t - last.t >= URGENT_PAUSE_MS && all.filter(s => s.urgent && t - s.t < URGENT_WINDOW_MS).length < 2;
+ }
+
+ const NOTHING = { show: null, urgent: false, type: null, covered: [], followups: null };
+ // The model's answer: what to show (or null), the playbook it picked, the items it ticks and the promises it heard.
  function parse(content, call) {
   const match = String(content || '').match(/\{[\s\S]*\}/);
-  if (!match) return { show: null, playbook: null };
+  if (!match) return { ...NOTHING };
   let data;
-  try { data = JSON.parse(match[0]); } catch { return { show: null, playbook: null }; }
-  const playbook = typeof data.playbook === 'string' && data.playbook.trim() && !/^null$/i.test(data.playbook.trim()) ? data.playbook.trim().slice(0, 120) : null;
+  try { data = JSON.parse(match[0]); } catch { return { ...NOTHING }; }
+  const named = data.call_type ?? data.playbook;
+  const type = typeof named === 'string' && named.trim() && !/^(null|none)$/i.test(named.trim()) ? named.trim().slice(0, 120) : null;
   const text = String(data.text || '').trim().slice(0, 160), why = String(data.why || '').trim().slice(0, 240);
   const kind = KINDS.includes(data.kind) ? data.kind : 'ask';
   const repeated = (call.suggestions || []).some(s => norm(s.text) === norm(text));
   const show = data.suggest === true && text && Number(data.confidence) >= MIN_CONFIDENCE && !repeated ? { kind, text, why } : null;
-  return { show, playbook };
+  const ids = new Set((call.coach?.items || []).map(i => i.id));
+  const covered = Array.isArray(data.covered) ? [...new Set(data.covered.map(String).filter(id => ids.has(id)))] : [];
+  const self = /^(me|i|yo|user|the user|you)$/i;
+  const followups = Array.isArray(data.followups) ? data.followups.filter(f => f && String(f.what || '').trim()).slice(0, 12).map(f => {
+   const who = String(f.who || '').trim().slice(0, 40), when = f.when == null || /^(null|none|unknown|n\/a)?$/i.test(String(f.when).trim()) ? '' : String(f.when).trim().slice(0, 40);
+   return { who: self.test(who) ? 'You' : who || 'Someone', mine: self.test(who), what: String(f.what).trim().slice(0, 120), when };
+  }).slice(0, 6) : null;
+  return { show, urgent: !!show && data.urgent === true, type, covered, followups };
  }
 
- globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, transcriptOf, due, request, parse, KINDS };
+ globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, transcriptOf, due, request, parse, paced, KINDS };
 })();

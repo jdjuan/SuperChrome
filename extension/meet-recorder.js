@@ -3,14 +3,14 @@
  globalThis.__superChromeMeetRecorder = true;
  // Records Google Meet calls when "Record my Meet calls" is on. Your microphone and the audio Meet plays
  // from everyone else are mixed into one recording, sent to SuperChrome's background in 30-second pieces:
- //  - "part" restarts every 2 minutes, so the call is transcribed while it goes on (and suggestions stay current);
+ //  - "part" restarts every minute, so the call is transcribed while it goes on (and Call Coach stays current);
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
  // Your microphone's activity is noted per second so the transcript knows which speaker is you,
  // and so is who Meet shows as talking, so the transcript can use everyone's real name.
  // With "Screenshots every 5 minutes" on, a picture of Meet's main video (a shared screen or the person
  // on the big tile) is taken 1 minute in and then every 5 minutes.
  const SHOT_FIRST_MS = 60 * 1000, SHOT_EVERY_MS = 5 * 60 * 1000, SHOT_WIDTH = 1600;
- const SLICE_MS = 30 * 1000, PART_MS = 2 * 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
+ const SLICE_MS = 30 * 1000, PART_MS = 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, shotsOn = true, call = null, skippedCode = '', ui = null, watchedCallId = '';
 
@@ -23,11 +23,20 @@
  // (class gjg47c while silent). Only trusted once that silent state has been seen, so a Meet redesign
  // can never mark everyone as talking all the time; names then fall back to "Speaker 1", "Speaker 2"…
  const SILENT = 'gjg47c';
+ // A tile's icons are text too ("devices", "mic_off"), in the same kind of element as the name: skip them.
+ const ICON_TEXT = /^(devices|computer|smartphone|videocam|mic|keep|[a-z0-9]+(_[a-z0-9]+)+)$/;
+ function tileName(tile) {
+  for (const span of tile.querySelectorAll('span.notranslate')) {
+   const text = span.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim().slice(0, 60);
+   if (text && !ICON_TEXT.test(text) && !span.closest('i, .google-symbols, .material-icons, .google-material-icons')) return text;
+  }
+  return '';
+ }
  function talking(state) {
   const names = new Set();
   for (const tile of document.querySelectorAll('[data-participant-id]')) {
    // "Ana Pérez (Presentation)" is Ana's shared screen.
-   const wave = tile.querySelector('[jsname="QgSmzd"]'), name = tile.querySelector('span.notranslate')?.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim().slice(0, 60);
+   const wave = tile.querySelector('[jsname="QgSmzd"]'), name = tileName(tile);
    if (name) state.people.add(name);
    // Only your own tile has "Backgrounds and effects" and "Reframe"; their icon names are the same in every language.
    if (name && [...tile.querySelectorAll('i')].some(i => /^(visual_effects|frame_person)$/.test(i.textContent.trim()))) state.selfName = name;
@@ -74,10 +83,6 @@
    .track i{display:block;height:100%;width:0;background:var(--sc-accent,#294cc7);transition:width .6s}
    .row{display:flex;gap:6px;justify-content:flex-end}
    .primary{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff);border-color:var(--sc-accent,#294cc7)}
-   .tip{position:fixed;left:16px;bottom:96px;width:300px;padding:10px 12px 12px;border-radius:14px;color:var(--sc-text,#182238);background:var(--sc-surface,#fff);flex-direction:column;align-items:stretch;gap:4px}
-   .tip header{display:flex;align-items:center;gap:6px}.tip .kind{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--sc-accent,#294cc7)}
-   .tip header button{margin-left:auto}.tip header button+button{margin-left:0}.tip .text{font-size:13.5px;font-weight:650;line-height:1.4}
-   .tip .why{margin:0;font-weight:500;color:var(--sc-muted,#526078)}
    [hidden]{display:none!important}`;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
   // Recording pill
@@ -94,23 +99,13 @@
   const view = el('button', 'primary', 'View transcript'), close = el('button', 'quiet', 'Close');
   const row = el('div', 'row'); row.append(close, view);
   card.append(cardTitle, cardText, bar, row);
-  // Suggestion card: one quiet line, closes with ✕ or Esc and fades away by itself.
-  const tip = el('div', 'card tip'); tip.setAttribute('role', 'status'); tip.setAttribute('aria-live', 'polite');
-  const tipKind = el('span', 'kind'), whyButton = el('button', 'quiet', 'Why?'), tipClose = el('button', 'quiet', '✕');
-  tipClose.setAttribute('aria-label', 'Dismiss suggestion'); tipClose.title = 'Dismiss (Esc)';
-  const tipHead = el('header'); tipHead.append(tipKind, whyButton, tipClose);
-  const tipText = el('div', 'text'), tipWhy = el('p', 'why');
-  tip.append(tipHead, tipText, tipWhy);
-  let tipTimer = 0;
-  const hideTip = () => { tip.hidden = true; clearTimeout(tipTimer); };
-  const fadeTip = () => { clearTimeout(tipTimer); tipTimer = setTimeout(() => { if (!tip.matches(':hover')) hideTip(); else fadeTip(); }, 60000); };
-  tipClose.addEventListener('click', hideTip);
-  whyButton.addEventListener('click', () => { tipWhy.hidden = !tipWhy.hidden; fadeTip(); });
-  addEventListener('keydown', event => { if (event.key === 'Escape' && !tip.hidden) hideTip(); }, true);
-  pill.hidden = card.hidden = tip.hidden = true;
-  shadow.append(style, pill, card, tip);
+  pill.hidden = card.hidden = true;
+  shadow.append(style, pill, card);
   (document.body || document.documentElement).append(host);
-  globalThis.SuperChromeTheme?.attach(host, shadow); // colors follow Meet's background, light or dark
+  globalThis.SuperChromeTheme?.attach(host, shadow);
+  // Colors follow what Meet paints at the top of the page, light or dark, whatever the system theme is.
+  const retheme = () => globalThis.SuperChromeTheme?.apply(host, globalThis.SuperChromeTheme.at?.(Math.round(innerWidth / 2), 3, host));
+  retheme();
   const hold = () => { skippedCode = meetingCode(); send({ type: 'meetSkip', code: skippedCode }); };
   stop.addEventListener('click', () => { hold(); finish(); });
   skip.addEventListener('click', () => { hold(); finish(true); });
@@ -122,13 +117,9 @@
    // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
    micOnly() { label.textContent = 'Recording only your microphone'; label.title = "SuperChrome can't hear the other people in this call. Reload the Meet tab to fix it."; pill.hidden = false; if (call) call.barHidden = false; },
    tick(ms) { time.textContent = clock(ms); },
-   suggest(s) {
-    tipKind.textContent = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm' }[s.kind] || 'Suggestion';
-    tipText.textContent = s.text; tipWhy.textContent = s.why || ''; tipWhy.hidden = true; whyButton.hidden = !s.why;
-    tip.hidden = false; fadeTip();
-   },
+   theme: retheme,
    showPill() { if (call) { call.barHidden = false; pill.hidden = false; } },
-   stopped() { pill.hidden = true; hideTip(); },
+   stopped() { pill.hidden = true; },
    progress(p) {
     card.dataset.callId = p.callId;
     card.hidden = false;
@@ -225,6 +216,7 @@
   call.rotate = setInterval(rotate, PART_MS);
   call.shotTimer = setTimeout(function next() { if (!call || call.id !== id) return; screenshot(); call.shotTimer = setTimeout(next, SHOT_EVERY_MS); }, SHOT_FIRST_MS);
   ui.recording(reply.resumed);
+  globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt }); // the Call Coach panel
  }
 
  // Someone else is in the call: Meet shows more than one participant tile.
@@ -283,6 +275,7 @@
   clearInterval(current.rotate);
   clearTimeout(current.shotTimer);
   ui?.stopped();
+  globalThis.SuperChromeMeetCoach?.stop();
   await Promise.all([current.part.stop(), current.full.stop()]);
   await Promise.all([current.part.queue, current.full.queue]); // the last pieces reach the background first
   clearInterval(current.meter);
@@ -296,7 +289,6 @@
  // ---- background messages: progress after the call, and "show the bar" from the popup --------------
  chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type === 'meetProgress' && message.callId === watchedCallId && message.status !== 'recording') { ui ??= makeUI(); ui.progress(message); }
-  if (message?.type === 'meetSuggestion' && call && message.callId === call.id && !call.ending) ui?.suggest(message);
   if (message?.type === 'meetShowBar') { ui?.showPill(); respond({ ok: !!call }); }
   if (message?.type === 'meetStatus') respond({ recording: !!call && !call.ending, hidden: !!call?.barHidden, elapsedMs: call ? Date.now() - call.startedAt : 0 });
  });
@@ -311,6 +303,7 @@
    if (call) {
     call.micGain.gain.value = micMuted() ? 0 : 1; // never record you while you are muted in Meet
     if (call.ctx.state === 'suspended') call.ctx.resume().catch(() => {});
+    ui?.theme();
     attachRemoteAudio();
     if (!inCall() || meetingCode() !== call.code || !enabled) await finish();
    } else if (enabled && inCall() && meetingCode() !== skippedCode && MIME) await start();

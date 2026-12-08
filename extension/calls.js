@@ -61,6 +61,29 @@
   return box;
  }
 
+ // Call Coach after the call: the kind of call, what the checklist covered and who promised what.
+ function coachSummary(call) {
+  const coach = call.coach || {}, items = coach.items || [], followups = coach.followups || [];
+  if (!items.length && !followups.length) return null;
+  const done = items.filter(i => i.done).length;
+  const box = el('section', { className: 'coach' }, el('h3', {}, 'Call Coach', items.length ? el('span', { className: 'badge', textContent: coach.type }) : null, items.length ? el('span', { className: 'coach-count', textContent: `${done} of ${items.length} covered` }) : null));
+  if (items.length) {
+   const stages = el('div', { className: 'coach-stages' });
+   for (const stage of new Set(items.map(i => i.stage))) {
+    const list = el('ul');
+    for (const item of items.filter(i => i.stage === stage)) list.append(el('li', { className: item.done ? 'done' : 'open', title: item.done ? (item.by === 'ai' ? 'Ticked by AI' : 'Ticked by you') + (item.t != null ? ' at ' + T.clock(item.t) : '') : 'Not covered' }, el('i', { textContent: item.done ? '✓' : '' }), item.text));
+    stages.append(el('div', {}, el('h4', { textContent: stage }), list));
+   }
+   box.append(stages);
+  }
+  if (followups.length) {
+   const list = el('ul', { className: 'coach-follow' });
+   for (const f of followups) list.append(el('li', {}, el('b', { textContent: f.who }), el('span', { textContent: f.what }), el('em', { className: f.when ? '' : 'none', textContent: f.when || 'no date' })));
+   box.append(el('h4', { textContent: 'Follow-ups' }), list);
+  }
+  return box;
+ }
+
  async function renderDetail() {
   const call = calls.find(c => c.id === selected);
   detail.textContent = '';
@@ -83,7 +106,7 @@
   // Where it stands, in one line (and a bar while transcribing).
   if (call.status !== 'ready') {
    const state = el('div', { className: 'state ' + call.status });
-   if (call.status === 'recording') state.append(el('strong', { textContent: 'Recording now' }), el('p', { textContent: 'Every 2 minutes the text below grows. The final transcript, with each speaker told apart, is made when the call ends.' }));
+   if (call.status === 'recording') state.append(el('strong', { textContent: 'Recording now' }), el('p', { textContent: 'Every minute the text below grows. The final transcript, with each speaker told apart, is made when the call ends.' }));
    if (call.status === 'transcribing') {
     const fill = el('i'); fill.style.width = (call.live?.percent ?? 0) + '%';
     state.append(el('strong', { textContent: `Transcribing · ${call.live?.percent ?? 0}%` }), el('div', { className: 'track' }, fill), el('p', { textContent: call.live?.etaMs > 4000 ? `About ${Math.max(1, Math.round(call.live.etaMs / 10000) * 10)} seconds left.` : 'Almost done…' }));
@@ -91,12 +114,12 @@
    if (call.status === 'error') state.append(el('strong', { textContent: 'Needs attention' }), el('p', { textContent: (call.error || 'Part of the call could not be transcribed.') + (turns.length ? ' Below is what was transcribed during the call.' : '') }));
    detail.append(state);
   }
-  detail.append(el('div', { className: 'actions' }, download, copy, retry, remove), speakerChips(call));
+  detail.append(...[el('div', { className: 'actions' }, download, copy, retry, remove), coachSummary(call), speakerChips(call)].filter(Boolean));
 
   // Screenshots and suggestions sit in the transcript at the moment they came.
   const shots = [...(await S.shots(call.id)), ...(call.suggestions || []).map(s => ({ ...s, hint: true }))].sort((a, b) => a.t - b.t);
   const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm' };
-  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `Suggested at ${T.clock(s.t)} · ${KIND[s.kind] || 'Suggestion'}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null);
+  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `Suggested at ${T.clock(s.t)} · ${KIND[s.kind] || 'Suggestion'}${s.used === true ? ' · You used it' : s.used === false ? ' · Dismissed' : ''}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null);
   const picture = shot => {
    if (shot.hint) return hint(shot);
    const url = URL.createObjectURL(shot.blob);
@@ -134,7 +157,7 @@
  let painted = '';
  async function paint(force) {
   const call = calls.find(c => c.id === selected);
-  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people, c.suggestions?.length])) + selected + editing;
+  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people, c.suggestions?.length, c.coach])) + selected + editing;
   if (!force && signature === painted) return;
   painted = signature;
   renderList(); await renderDetail();

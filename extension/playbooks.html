@@ -16,11 +16,17 @@ textarea::placeholder{color:var(--muted);opacity:1}
 textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #saved{display:block;min-height:1.5em;margin-top:6px;font-size:12px;font-weight:650;color:var(--ok)}
 code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
+summary{cursor:pointer;font-weight:650;font-size:13px;color:var(--accent)}details pre{margin-top:10px}section p.after{margin:10px 0 0}
 </style></head>
 <body>
 <main>
 <header><img src="icons/apps/meet.svg" alt=""><h1>Call playbooks</h1></header>
-<p class="lead">During a recorded Meet call, SuperChrome picks the playbook that matches the call and uses it to suggest what to ask, clarify or confirm. One playbook per kind of call: what it's for, what to cover and the facts it can use. Calls with no matching playbook still get suggestions, only stricter ones.</p>
+<p class="lead">One playbook per kind of call. During a recorded Meet call, Call Coach picks the playbook that fits (from the meeting's title, or from what is said; you can change it in the panel), shows its checklist on the call and uses its facts to suggest what to ask, clarify or confirm.</p>
+<section>
+<h2>How to write one</h2>
+<p>Start with <code>## Playbook: name</code>. Then, each on its own line: <code>Use when:</code> the kind of call, <code>Title hints:</code> words in the meeting's title that pick it at once (separated by commas), <code>Usual length:</code> in minutes, and the checklist as <code>- [Stage] what to cover</code>. The word in brackets is the part of the call: Open, Discover, Close or your own. Anything else is notes and facts the AI may use: prices, answers to objections, what never to promise.</p>
+<details><summary>Built-in playbooks, to copy from</summary><pre id="builtin"></pre><p class="after">A playbook of yours with the same name replaces the built-in one. "Any call" is used when nothing else fits.</p></details>
+</section>
 <section id="file-box" hidden>
 <h2>From your SuperChrome folder</h2>
 <p>Read from <code>extension/private/call-playbooks.md</code>, which stays on this computer and is never part of a release. Edit that file to change these.</p>
@@ -28,10 +34,10 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 </section>
 <section>
 <h2>Your playbooks</h2>
-<p>Write one per kind of call. Start each with <code>## Playbook: name</code>, then a "Use when:" line and what to cover. Saved in this browser as you type.</p>
-<textarea id="own" spellcheck="true" aria-label="Your playbooks" placeholder="## Playbook: Sales call&#10;Use when: a new lead asks about my service.&#10;Cover: their situation, what they tried, what success looks like, who decides, next step with a date.&#10;Facts: prices, guarantee, what's included."></textarea>
+<p>Saved in this browser as you type. They apply from the next check of a call, about a minute later.</p>
+<textarea id="own" spellcheck="true" aria-label="Your playbooks" placeholder="## Playbook: Sales call&#10;Use when: a new lead asks about my service.&#10;Title hints: sales, discovery&#10;Usual length: 45&#10;- [Open] Introduce yourself&#10;- [Discover] What they tried before&#10;- [Close] Next step with a date&#10;Prices, guarantee, what's included."></textarea>
 <span id="saved" role="status"></span>
 </section>
 </main>
-<script src="playbooks.js"></script>
+<script src="calls-playbooks.js"></script><script src="playbooks.js"></script>
 </body></html>
