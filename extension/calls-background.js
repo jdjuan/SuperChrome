@@ -285,7 +285,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     const t = Date.now() - c.startedAt;
     let coach = c.coach || coachFor(P.generic(types), 'default');
     // The ids belong to the checklist the model read: if you changed the playbook meanwhile, its ticks are dropped.
-    if (meetChecklist !== false && coach.type === seen) coach = { ...coach, items: coach.items.map(i => (!i.done && i.by !== 'you' && covered.includes(i.id) ? { ...i, done: true, by: 'ai', t } : i)) };
+    if (meetChecklist !== false && coach.type === seen) coach = { ...coach, items: coach.items.map(i => (!i.done && !i.skipped && i.by !== 'you' && covered.includes(i.id) ? { ...i, done: true, by: 'ai', t } : i)) };
     if (followups) coach = { ...coach, followups };
     if (picked && P.norm(picked.name) !== P.norm(P.generic(types).name) && (coach.source === 'default' || coach.source === 'ai') && P.norm(picked.name) !== P.norm(coach.type)) coach = coachFor(picked, 'ai', coach);
     shown = !!show && meetSuggest !== false && G.paced(c, urgent, t);
@@ -303,14 +303,17 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   if ('note' in message) { const note = String(message.note || '').trim().slice(0, 300); if (note) next.note = note; else delete next.note; }
   return next;
  }
- // What you do in the Call Coach panel: tick an item, pick the playbook, set the planned length, answer a suggestion.
+ // What you do in the Call Coach panel: tick or skip an item, pick the playbook, set the planned length, answer a suggestion.
  async function coachSet(message) {
   const types = await playbooks();
   const updated = await updateCall(message.callId, c => {
    if (c.status !== 'recording') return {};
    const t = Date.now() - c.startedAt;
    let coach = c.coach || coachFor(P.generic(types), 'default');
-   if (message.action === 'check') coach = { ...coach, items: coach.items.map(i => (i.id === message.id ? { ...i, done: !!message.done, by: 'you', t } : i)) };
+   // A tick of yours stays yours: the AI never changes it back. Removing a tick the AI set is kept as "rejected",
+   // and "skip" marks an item as not needed in this call (it leaves the count, and nothing is suggested about it).
+   if (message.action === 'check') coach = { ...coach, items: coach.items.map(i => { if (i.id !== message.id) return i; const { skipped, ...rest } = i; return { ...rest, done: !!message.done, by: 'you', t, ...(i.done && i.by === 'ai' && !message.done && { rejected: true }) }; }) };
+   else if (message.action === 'skip') coach = { ...coach, items: coach.items.map(i => { if (i.id !== message.id) return i; const { skipped, ...rest } = i; return { ...rest, by: 'you', t, ...(message.skipped ? { done: false, skipped: true } : {}), ...(message.skipped && i.done && i.by === 'ai' && { rejected: true }) }; }) };
    else if (message.action === 'type') { const type = P.find(types, message.name); if (type) coach = coachFor(type, 'you', coach); }
    else if (message.action === 'length') coach = { ...coach, plannedMin: Math.max(0, Math.min(600, Math.round(Number(message.minutes) || 0))), lengthSet: true };
    else if (message.action === 'cue') return { suggestions: (c.suggestions || []).map((s, i) => (i === message.i ? rated(s, message) : s)) };

@@ -80,13 +80,13 @@
  function coachSummary(call) {
   const coach = call.coach || {}, items = coach.items || [], followups = coach.followups || [];
   if (!items.length && !followups.length) return null;
-  const done = items.filter(i => i.done).length;
-  const box = el('section', { className: 'coach' }, el('h3', {}, 'Call Coach', items.length ? el('span', { className: 'badge', textContent: coach.type }) : null, items.length ? el('span', { className: 'coach-count', textContent: `${done} of ${items.length} covered` }) : null));
+  const done = items.filter(i => i.done).length, counted = items.filter(i => !i.skipped).length;
+  const box = el('section', { className: 'coach' }, el('h3', {}, 'Call Coach', items.length ? el('span', { className: 'badge', textContent: coach.type }) : null, items.length ? el('span', { className: 'coach-count', textContent: `${done} of ${counted} covered` }) : null));
   if (items.length) {
    const stages = el('div', { className: 'coach-stages' });
    for (const stage of new Set(items.map(i => i.stage))) {
     const list = el('ul');
-    for (const item of items.filter(i => i.stage === stage)) list.append(el('li', { className: item.done ? 'done' : 'open', title: item.done ? (item.by === 'ai' ? 'Ticked by AI' : 'Ticked by you') + (item.t != null ? ' at ' + T.clock(item.t) : '') : 'Not covered' }, el('i', { textContent: item.done ? '✓' : '' }), item.text));
+    for (const item of items.filter(i => i.stage === stage)) list.append(el('li', { className: item.skipped ? 'skipped' : item.done ? 'done' : 'open', title: item.skipped ? 'Not needed in this call (you skipped it)' : item.done ? (item.by === 'ai' ? 'Ticked by AI' : 'Ticked by you') + (item.t != null ? ' at ' + hour(call.startedAt + item.t) : '') : item.rejected ? 'Not covered (you removed the tick AI had set)' : 'Not covered' }, el('i', { textContent: item.skipped ? '–' : item.done ? '✓' : '' }), item.text));
     stages.append(el('div', {}, el('h4', { textContent: stage }), list));
    }
    box.append(stages);

@@ -54,9 +54,10 @@ Usual length: 30
 - [Your place] How you can help them
 - [Your place] How they like to work and be reached
 - [Your place] Who else you should meet
-- [Close] Ask your open questions
+- [Close] Ask anything you still want to know
 - [Close] Every promise has an owner and a date
-- [Close] Next step with a date
+- [Close] Next step, if there is one
+A first chat with a colleague may end without a next meeting: do not push for one.
 
 ## Playbook: Job interview
 Use when: the user is interviewed for a job: recruiter, hiring manager, technical or culture interview.
@@ -129,11 +130,13 @@ Suggest a concrete example from the user's work when a question invites one (onl
  }
 
  // The checklist of a call. Items already ticked keep their tick when the playbook changes and the item is in both.
+ // An item: { id, stage, text, done, by: 'ai' | 'you', t: when, skipped: you said it is not needed in this call,
+ // rejected: you removed a tick the AI had set }. The last two are what the ticking learns from afterwards.
  function checklist(type, previous = []) {
   const before = new Map(previous.map(item => [norm(item.text), item]));
   return (type?.items || []).slice(0, 40).map((item, i) => {
    const old = before.get(norm(item.text));
-   return { id: 'c' + (i + 1), stage: item.stage, text: item.text, done: !!old?.done, ...(old?.by && { by: old.by }), ...(old?.t != null && { t: old.t }) };
+   return { id: 'c' + (i + 1), stage: item.stage, text: item.text, done: !!old?.done, ...(old?.by && { by: old.by }), ...(old?.t != null && { t: old.t }), ...(old?.skipped && { skipped: true }), ...(old?.rejected && { rejected: true }) };
   });
  }
 

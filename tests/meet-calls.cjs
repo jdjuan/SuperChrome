@@ -256,6 +256,23 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  await context.SuperChromeCallsBackground.suggest('call-3');
  call = db.calls.get('call-3');
  assert.equal(call.coach.items[1].done, false, 'an item you unticked stays unticked'); assert.deepEqual(plain(call.coach.followups), []);
+ assert.equal(call.coach.items[1].rejected, true, 'removing a tick the AI set is kept: the ticking learns from it'); assert.equal(call.coach.items[0].rejected, undefined);
+ // Skipping an item as not needed in this call: it is no longer open, the AI is told, and it can not tick it.
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'skip', id: 'c3', skipped: true })).state;
+ assert.deepEqual(plain(coach.items[2]), { id: 'c3', stage: 'Close', text: 'Next step with a date', done: false, by: 'you', t: coach.items[2].t, skipped: true });
+ db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0 });
+ chatAnswer = '{"covered":["c3"],"followups":[],"suggest":false}';
+ await context.SuperChromeCallsBackground.suggest('call-3');
+ const afterSkip = chats.at(-1).body.messages[1].content;
+ assert.match(afterSkip, /not needed in this call[^\n]*\n- \[Close\] Next step with a date/); assert.doesNotMatch(afterSkip, /- c3 /, 'a skipped item is not offered for ticking');
+ assert.equal(db.calls.get('call-3').coach.items[2].done, false);
+ assert.equal(P.checklist({ items: [{ stage: 'Close', text: 'Next step with a date' }] }, db.calls.get('call-3').coach.items)[0].skipped, true, 'a skip survives a change of playbook');
+ assert.match(T.coachText({ coach: { type: 'Sales', items: db.calls.get('call-3').coach.items } }), /Checklist: 1 of 2 covered\. Not covered: What they tried before\. Not needed in this call: Next step with a date\./);
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'skip', id: 'c3', skipped: false })).state;
+ assert.equal(coach.items[2].skipped, undefined, 'and can be brought back');
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'skip', id: 'c3', skipped: true })).state;
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'check', id: 'c3', done: false })).state;
+ assert.deepEqual([coach.items[2].skipped, coach.items[2].done], [undefined, false], 'ticking or unticking ends the skip');
  // Answering a suggestion is kept with the call; so is the planned length you set.
  coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'cue', i: 0, used: true })).state;
  assert.equal(coach.cue, null); assert.equal(db.calls.get('call-3').suggestions[0].used, true);
@@ -470,7 +487,16 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.match(page.document.querySelector('superchrome-call-coach').style.cssText, /position: fixed/, 'on the Meet page the host takes no room');
   assert.equal(q('select').value, 'Sales'); assert.equal(q('.source').textContent, 'From the title');
   assert.match(q('.time').textContent, /^1:0\d \/ 45 min$/); assert.equal(q('.count').textContent, '1 of 3');
-  assert.deepEqual(all('.stage').map(s => [s.querySelector('.stagehead span').textContent, s.hasAttribute('data-closed'), s.hasAttribute('data-now')]), [['Open', true, false], ['Discover', false, true], ['Close', true, false]], 'only the current stage is open');
+  assert.deepEqual(all('.stage').map(s => [s.querySelector('.stagehead span').textContent, s.hasAttribute('data-closed'), s.hasAttribute('data-now')]), [['Open', false, false], ['Discover', false, true], ['Close', false, false]], 'every stage stays open, so what was covered stays in view');
+  all('.stagehead')[0].click(); assert.equal(all('.stage')[0].hasAttribute('data-closed'), true, 'a click on its name folds a stage by hand'); all('.stagehead')[0].click(); assert.equal(all('.stage')[0].hasAttribute('data-closed'), false);
+  // An item that is not needed in this call: skipped, it is struck through and leaves the count; again brings it back.
+  assert.deepEqual(all('.skip').map(b => b.getAttribute('aria-label')), ['Not needed in this call: What they tried before', 'Not needed in this call: Next step with a date'], 'only open items can be skipped');
+  all('.skip')[1].click();
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'skip', id: 'c3', skipped: true });
+  assert.equal(q('.count').textContent, '1 of 2'); assert.equal(all('.bar i').length, 2); assert.equal(all('li.row')[2].hasAttribute('data-skipped'), true); assert.equal(all('.stagehead .n')[2].textContent, '–');
+  assert.equal(all('.skip')[1].getAttribute('aria-label'), 'Bring back: Next step with a date');
+  all('.skip')[1].click();
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'skip', id: 'c3', skipped: false }); assert.equal(q('.count').textContent, '1 of 3');
   assert.deepEqual(all('.item').map(b => [b.getAttribute('aria-checked'), b.hasAttribute('data-next')]), [['true', false], ['false', true], ['false', false]]);
   assert.equal(all('.bar i[data-done]').length, 1);
   assert.equal(q('.cue').hidden, false); assert.equal(q('.cue .kind').textContent, 'Ask'); assert.equal(q('.cue .text').textContent, 'Pregunta cuándo le responde su socio');
@@ -519,6 +545,23 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   sideRoot.querySelectorAll('.item')[2].click();
   assert.equal(sentToBg.at(-1).type, 'coachSet');
   page.SuperChromeMeetCoach.stop();
+  // The side panel page: it closes by itself when the call it was showing is over, and only then.
+  {
+   const side = new JSDOM('<!doctype html><body><div id="empty"><b id="empty-title"></b><p id="empty-text"></p><button id="last"></button></div></body>', { runScripts: 'outside-only' }).window;
+   let live = { ok: true, callId: null, last: null }, started = 0, closedSide = 0, check = null;
+   side.chrome = { runtime: { sendMessage: async () => { if (!live) throw new Error('asleep'); return live; }, connect: () => ({ onDisconnect: { addListener() {} } }) }, windows: { getCurrent: async () => ({ id: 42 }) } };
+   side.SuperChromeMeetCoach = { start: async () => { started++; side.document.body.append(side.document.createElement('superchrome-call-coach')); }, stop: () => side.document.querySelector('superchrome-call-coach')?.remove() };
+   side.setInterval = f => { check = f; return 1; }; side.close = () => { closedSide++; };
+   side.eval(read('coach.js')); await settle();
+   assert.equal(closedSide, 0, 'opened with no call on, it stays'); assert.equal(side.document.getElementById('empty').hidden, false);
+   live = { ok: true, callId: 'c', startedAt: Date.now(), state: { cues: true, checklist: true } }; await check(); await settle();
+   assert.equal(started, 1); assert.equal(side.document.getElementById('empty').hidden, true);
+   live = null; await check(); await settle();
+   assert.equal(closedSide, 0, 'a background that does not answer is not the end of the call');
+   live = { ok: true, callId: 'c', startedAt: Date.now(), state: { cues: true, checklist: true } }; await check(); await settle();
+   live = { ok: true, callId: null, last: { id: 'c', title: 'Call' } }; await check(); await settle();
+   assert.equal(closedSide, 1, 'the call ended: the side panel closes');
+  }
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');
   const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };

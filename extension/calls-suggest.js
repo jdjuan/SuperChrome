@@ -20,13 +20,22 @@ The transcript is about a minute behind the conversation.
 You answer with four things.
 
 1. "covered": ids of checklist items that are now clearly done in the transcript (the user did it, or the answer
-came up by itself). Only items listed as open. Be strict: a topic merely touched is not covered. "Every promise has
-an owner and a date" is covered only when no follow-up is left without a date near the end of the call.
+came up by itself). Only items listed as open. The order does not matter: tick an item whenever it happens, early
+or late. Be strict: a topic merely touched is not covered, and neither is a name or a subject that only came up in
+passing (the other person asking "have you met Ana yet?" does not cover "who else you should meet": the user has to
+ask it, or get the answer). An item about the end of the call (a recap, promises with dates, the next step) is
+covered only once people are wrapping up; "Every promise has an owner and a date" then only if no follow-up is
+left without a date.
 
-2. "followups": what must happen AFTER this call because someone said they will do it: send a document or a
-sample, give access, ask someone and come back with an answer, decide, pay, book, schedule a meeting. It is the
-full current list. Never include: what will be covered later in this same call, something being done right now,
-small talk, curiosities ("I'll check if we have other Colombians"), or vague wishes ("maybe", "hopefully").
+2. "followups": what one person in this call told another person in this call they will do AFTER it: send a
+document or a sample, give access, ask someone and come back with an answer, decide, pay, book, schedule a
+meeting. It is the full current list. Never include:
+- what a person will do anyway for their own work or for someone who is not in this call, told as a story or as
+  an example ("now I have to send the CEO a recap", "I have a call with that client tomorrow"),
+- plans that existed before this call ("I'm meeting him in two days"),
+- what will be covered later in this same call, or something being done right now,
+- small talk, curiosities ("I'll check if we have other Colombians"), or vague wishes ("maybe", "hopefully").
+When in doubt, leave it out: a wrong follow-up is worse than a missing one.
 Keep every earlier follow-up with the same words; only add new ones, fill in "when" once a date is said, and
 drop one that was done during the call or called off. "who" is the first name of the person who will do it, or
 "me" for the user. "when" is the date or time as it was said ("tomorrow", "Thursday", "in an hour"), or null if
@@ -53,12 +62,21 @@ e. Checklist timing. Items of the first stage belong in the first 3 minutes: if 
    themselves to someone they have not met, has not said what the call is for, or has not checked how much time
    there is, suggest the first one missing. If the user is explaining or presenting while items about understanding
    the other person are open, suggest the most important one. When the call is wrapping up, or little planned time
-   is left, suggest the open closing items: next step with a date first.
+   is left while people still talk about the purpose of the call, suggest the open closing items, once: next step
+   with a date first.
 f. Anything else clearly useful at this moment: an objection the playbook answers, a vague date or number.
 
-Set "urgent" to true only for a or b, or when the call is clearly ending with the next step still open.
+Set "urgent" to true only for a or b, or when people are saying goodbye with a next step that matters still open.
+The planned length is a guide, not a deadline: a call that runs over its time is not ending, and the clock alone
+never makes a suggestion urgent or worth repeating. Only what people say tells you a call is ending.
 One reminder per open point: after you suggested setting a date for something, do not suggest it again, except one
 last time when people are saying goodbye.
+
+Never interrupt friendly talk about life outside work (hobbies, sport, family, travel, stories) with a checklist
+item or a work question: that talk is what such a moment is for. Wait until the conversation is back on the purpose
+of the call, or people start to say goodbye.
+Checklist items the user marked as not needed are off the table: never suggest them, or a question close to them.
+Not every call needs a next meeting: suggest agreeing on one only when something concrete came up to follow up on.
 
 Rules for the suggestion: specific to this conversation, about what is being said now (not something already
 answered or that the other person is answering), never an earlier suggestion again, not even in other words,
@@ -99,7 +117,8 @@ Reply with JSON only, no other text:
  function request(call, T, options = {}, now = Date.now()) {
   const coach = call.coach || {}, items = coach.items || [];
   const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}`).join('\n') || '(none)';
-  const open = items.filter(i => !i.done).map(i => `- ${i.id} [${i.stage}] ${i.text}`).join('\n') || '(none)';
+  const open = items.filter(i => !i.done && !i.skipped).map(i => `- ${i.id} [${i.stage}] ${i.text}`).join('\n') || '(none)';
+  const skipped = items.filter(i => i.skipped).map(i => `- [${i.stage}] ${i.text}`).join('\n');
   const done = items.filter(i => i.done).map(i => `- [${i.stage}] ${i.text}`).join('\n') || '(none)';
   const promised = (coach.followups || []).map(f => `- ${f.mine ? 'me' : f.who}: ${f.what} (${f.when || 'no date yet'})`).join('\n') || '(none)';
   const elapsed = now - call.startedAt, planned = (coach.plannedMin || 0) * 60000;
@@ -111,6 +130,7 @@ Reply with JSON only, no other text:
    `This call's playbook: ${coach.type || 'none yet'}` + (options.wantType ? ` (choose "call_type" from: ${(options.names || []).join(' | ') || 'none'})` : ' (chosen; answer "call_type" with the same name)'),
    `Checklist, still open (answer "covered" with these ids):\n${open}`,
    `Checklist, already done:\n${done}`,
+   ...(skipped ? [`Checklist, not needed in this call (the user said so: never tick or suggest these):\n${skipped}`] : []),
    `Follow-ups so far (keep their wording):\n${promised}`,
    `Earlier suggestions (never repeat these):\n${earlier}`,
    ...(String(options.lessons || '').trim() ? [`Lessons from the user's ratings of your earlier suggestions (they come first; follow them):\n${String(options.lessons).trim()}`] : []),
@@ -143,7 +163,7 @@ Reply with JSON only, no other text:
   const kind = KINDS.includes(data.kind) ? data.kind : 'ask';
   const repeated = (call.suggestions || []).some(s => norm(s.text) === norm(text));
   const show = data.suggest === true && text && Number(data.confidence) >= MIN_CONFIDENCE && !repeated ? { kind, text, why } : null;
-  const ids = new Set((call.coach?.items || []).map(i => i.id));
+  const ids = new Set((call.coach?.items || []).filter(i => !i.skipped).map(i => i.id));
   const covered = Array.isArray(data.covered) ? [...new Set(data.covered.map(String).filter(id => ids.has(id)))] : [];
   const self = /^(me|i|yo|user|the user|you)$/i;
   const followups = Array.isArray(data.followups) ? data.followups.filter(f => f && String(f.what || '').trim()).slice(0, 12).map(f => {

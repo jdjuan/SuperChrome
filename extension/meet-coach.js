@@ -1,7 +1,8 @@
 (() => {
  if (globalThis.SuperChromeMeetCoach) return;
  // Call Coach: the panel on a recorded Meet call. It shows the kind of call (its playbook), the checklist of
- // what this kind of call should cover, ticked by AI as the conversation gets there (or by you with a click),
+ // what this kind of call should cover, ticked by AI as the conversation gets there (or by you with a click;
+ // an item that does not apply to this call can be skipped, and leaves the count),
  // one suggestion at a time when there is something worth asking or saying, and the promises heard so far
  // with their dates. Every suggestion can be rated (used it, good, not useful); the ratings stay with the call.
  // The same panel runs in two places: on the Meet page (meet-recorder.js starts and stops it) and in Chrome's
@@ -13,7 +14,8 @@
  const ICON = {
   logo: 'M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z',
   side: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM14 4v16',
-  fold: 'M6 15l6-6 6 6', check: 'M5 12.5l4.2 4.2L19 7', close: 'M6 6l12 12M18 6L6 18'
+  fold: 'M6 15l6-6 6 6', check: 'M5 12.5l4.2 4.2L19 7', close: 'M6 6l12 12M18 6L6 18',
+  skip: 'M5.6 5.6l12.8 12.8M12 21a9 9 0 100-18 9 9 0 000 18z', back: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11', dash: 'M7 12h10'
  };
  const CSS = `
   :host{--ok:#0b7a43;--okwash:#e3f4ea;--warn:#8a5300;--warnwash:#fff1d6;--wash:#e7eefc;--line:#d6deeb;--shadow:0 18px 48px #0f1b3340}
@@ -73,8 +75,15 @@
   .stage[data-done] .stagehead .n{color:var(--ok)}
   ul{list-style:none;margin:0;padding:0}
   .stage[data-closed] ul{display:none}
-  button.item{display:flex;align-items:flex-start;gap:8px;width:100%;padding:5px 6px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer;line-height:1.35}
+  li.row{display:flex;align-items:flex-start;gap:2px}
+  button.item{display:flex;align-items:flex-start;gap:8px;flex:1;min-width:0;padding:5px 6px;border:0;border-radius:8px;background:transparent;text-align:left;cursor:pointer;line-height:1.35}
+  button.item span:last-child{min-width:0;overflow-wrap:anywhere}
   button.item:hover{background:var(--sc-button,#edf1f8)}
+  button.skip{width:24px;height:24px;margin-top:1px}
+  button.skip svg{width:13px;height:13px}
+  li.row[data-skipped] button.item{color:var(--sc-muted,#526078)}
+  li.row[data-skipped] button.item span:last-child{text-decoration:line-through}
+  li.row[data-skipped] .box{border-style:dashed;color:var(--sc-muted,#526078)}
   .box{display:grid;place-items:center;width:16px;height:16px;margin-top:1px;flex:none;border:1.5px solid var(--sc-muted,#526078);border-radius:50%;color:transparent}
   .box svg{width:10px;height:10px;stroke-width:3}
   button.item[aria-checked=true]{color:var(--sc-muted,#526078)}
@@ -231,7 +240,7 @@
   // Little planned time left: say once what is still open at the end of the checklist.
   if (low && left > 0 && !timeWarned) {
    timeWarned = true;
-   const last = items.length ? items.at(-1).stage : '', open = items.filter(i => !i.done && i.stage === last).map(i => i.text);
+   const last = items.length ? items.at(-1).stage : '', open = items.filter(i => !i.done && !i.skipped && i.stage === last).map(i => i.text);
    timeCue = { kind: 'time', text: `${left} minutes left`, why: open.length ? 'Still open: ' + open.slice(0, 3).join(' · ') : 'Wrap up with a clear next step.' };
   }
   const live = state.cues && state.cue && state.cue.i !== hiddenCue && ms - state.cue.t < CUE_MS ? state.cue : null, cue = live || timeCue;
@@ -246,11 +255,12 @@
 
  function render() {
   if (!els || !state) return;
-  const items = state.checklist ? state.items || [] : [], done = items.filter(i => i.done).length;
+  // Items skipped as not needed stay in the list, struck through, and leave the count and the progress bar.
+  const items = state.checklist ? state.items || [] : [], counted = items.filter(i => !i.skipped), done = counted.filter(i => i.done).length;
   // While the side panel is open, the panel on the Meet page steps aside.
   if (!side) host.style.display = state.side ? 'none' : '';
   els.panel.toggleAttribute('data-collapsed', !side && !!ui.collapsed);
-  els.tally.textContent = items.length ? `${done}/${items.length}` : '';
+  els.tally.textContent = counted.length ? `${done}/${counted.length}` : '';
   tick();
 
   // Kind of call.
@@ -263,30 +273,41 @@
   els.source.textContent = SOURCE[state.source] ?? ''; els.source.hidden = !SOURCE[state.source];
 
   // Progress: one segment per item, grouped by stage.
-  const stageNames = [...new Set(items.map(i => i.stage))], now = stageNames.find(name => items.some(i => i.stage === name && !i.done));
-  els.bar.replaceChildren(...stageNames.map(name => { const group = el('span'); group.style.flexGrow = String(items.filter(i => i.stage === name).length); group.append(...items.filter(i => i.stage === name).map(i => { const seg = el('i'); seg.toggleAttribute('data-done', i.done); return seg; })); return group; }));
-  els.bar.setAttribute('aria-valuemin', '0'); els.bar.setAttribute('aria-valuemax', String(items.length)); els.bar.setAttribute('aria-valuenow', String(done));
-  els.count.textContent = items.length ? `${done} of ${items.length}` : '';
+  const stageNames = [...new Set(items.map(i => i.stage))], now = stageNames.find(name => counted.some(i => i.stage === name && !i.done));
+  els.bar.replaceChildren(...stageNames.filter(name => counted.some(i => i.stage === name)).map(name => { const mine = counted.filter(i => i.stage === name), group = el('span'); group.style.flexGrow = String(mine.length); group.append(...mine.map(i => { const seg = el('i'); seg.toggleAttribute('data-done', i.done); return seg; })); return group; }));
+  els.bar.setAttribute('aria-valuemin', '0'); els.bar.setAttribute('aria-valuemax', String(counted.length)); els.bar.setAttribute('aria-valuenow', String(done));
+  els.count.textContent = counted.length ? `${done} of ${counted.length}` : '';
 
-  // Checklist. Only the current stage is open (the others fold to one line, a click opens them); its first open item is what comes next.
+  // Checklist. Every stage stays open, so what was covered stays in view (a click on a stage's name folds it by hand).
+  // The first open item of the first unfinished stage is what comes next.
   const fresh = new Set(items.filter(i => i.done && !known.has(i.id)).map(i => i.id));
   known = new Set(items.filter(i => i.done).map(i => i.id));
   els.stages.replaceChildren(...stageNames.map(name => {
-   const mine = items.filter(i => i.stage === name), complete = mine.every(i => i.done), section = el('section', 'stage');
-   const closed = manual.has(name) ? !manual.get(name) : name !== now;
+   const mine = items.filter(i => i.stage === name), live = mine.filter(i => !i.skipped), complete = live.length > 0 && live.every(i => i.done), section = el('section', 'stage');
+   const closed = manual.get(name) === false;
    section.toggleAttribute('data-done', complete); section.toggleAttribute('data-now', name === now); section.toggleAttribute('data-closed', closed);
    const head = el('button', 'stagehead'); head.setAttribute('aria-expanded', String(!closed));
-   head.append(el('span', '', name), el('span', 'n', complete ? '✓' : `${mine.filter(i => i.done).length}/${mine.length}`));
+   head.append(el('span', '', name), el('span', 'n', complete ? '✓' : live.length ? `${live.filter(i => i.done).length}/${live.length}` : '–'));
    head.addEventListener('click', () => { manual.set(name, closed); render(); });
-   const list = el('ul'), next = name === now ? mine.find(i => !i.done) : null;
+   const list = el('ul'), next = name === now ? live.find(i => !i.done) : null;
    for (const item of mine) {
-    const button = el('button', 'item'), box = el('span', 'box'); box.append(svg('check'));
+    const li = el('li', 'row'), button = el('button', 'item'), box = el('span', 'box'); box.append(svg(item.skipped ? 'dash' : 'check'));
+    li.toggleAttribute('data-skipped', !!item.skipped);
     button.setAttribute('role', 'checkbox'); button.setAttribute('aria-checked', String(!!item.done));
     button.toggleAttribute('data-next', item === next); button.toggleAttribute('data-fresh', fresh.has(item.id));
-    button.title = item.done ? (item.by === 'ai' ? 'Ticked by AI. Click to untick.' : 'Click to untick.') : 'Click when it is covered or does not apply.';
+    button.title = item.skipped ? 'Skipped: not needed in this call. Click to tick it after all.' : item.done ? (item.by === 'ai' ? 'Ticked by AI. Click to untick.' : 'Click to untick.') : 'Click when it is covered.';
     button.append(box, el('span', '', item.text));
-    button.addEventListener('click', () => { item.done = !item.done; item.by = 'you'; render(); set('check', { id: item.id, done: item.done }); });
-    const li = el('li'); li.append(button); list.append(li);
+    button.addEventListener('click', () => { item.done = !item.done; item.skipped = false; item.by = 'you'; render(); set('check', { id: item.id, done: item.done }); });
+    li.append(button);
+    // Not needed in this call: the item leaves the count and nothing more is suggested about it. Again brings it back.
+    if (!item.done) {
+     const skip = el('button', 'icon skip'); skip.append(svg(item.skipped ? 'back' : 'skip'));
+     skip.title = item.skipped ? 'Bring it back' : 'Not needed in this call';
+     skip.setAttribute('aria-label', (item.skipped ? 'Bring back: ' : 'Not needed in this call: ') + item.text);
+     skip.addEventListener('click', () => { item.skipped = !item.skipped; item.by = 'you'; render(); set('skip', { id: item.id, skipped: item.skipped }); });
+     li.append(skip);
+    }
+    list.append(li);
    }
    section.append(head, list);
    return section;

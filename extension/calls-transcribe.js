@@ -149,8 +149,8 @@
  const answerOf = s => [s.used === true && 'used', s.rating === 'good' && 'good', s.rating === 'bad' && 'not useful'].filter(Boolean).join(', ') || (s.used === false ? 'dismissed' : '');
  // What Call Coach kept: the kind of call, what the checklist covered, who promised what, and the suggestions shown.
  function coachText(call) {
-  const coach = call.coach || {}, items = coach.items || [], missed = items.filter(i => !i.done).map(i => i.text), lines = [];
-  if (items.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : ''));
+  const coach = call.coach || {}, all = coach.items || [], items = all.filter(i => !i.skipped), missed = items.filter(i => !i.done).map(i => i.text), skipped = all.filter(i => i.skipped).map(i => i.text), lines = [];
+  if (all.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : '') + (skipped.length ? ' Not needed in this call: ' + skipped.join('; ') + '.' : ''));
   if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
   if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${answerOf(s) ? ` (${answerOf(s)})` : ''}${s.note ? ': ' + s.note : ''}`));
   return lines.join('\n');
