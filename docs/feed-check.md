@@ -1,8 +1,8 @@
-# Weekly feed-blocker check
+# Weekly feed-blocker and Instagram sound check
 
 Social sites redesign their pages without notice, which can silently break SuperChrome's
-feed blockers. This check runs weekly as a T3 scheduled task ("SuperChrome weekly feed check").
-It can also be run by hand.
+feed blockers and Instagram's auto-unmute. This check runs weekly as a T3 scheduled task
+("SuperChrome weekly feed check"). It can also be run by hand.
 
 ## How a page reports its health
 
@@ -50,6 +50,43 @@ LinkedIn, it also shows the "You have better things to do." message.
 If `health` is absent, the blocker may be switched off in the popup. Report it as skipped and do
 not change settings. If the site shows a login page, report it and skip it.
 
+## Instagram sound (auto-unmute)
+
+`extension/instagram-audio.js` unmutes Instagram's real players (the ones with Instagram's own
+"Audio is muted" button: reels, posts, stories) and leaves previews silent. It reports on `<html>`
+as `data-superchrome-audio-health`:
+
+- `ok`: a player was unmuted and still had its sound a moment later.
+- `needs-click`: Chrome waits for a first click or key on the page before any sound. Not a failure.
+- `failing`: Instagram changed its player. A big player on a reel, post or story page had no audio
+  button SuperChrome knows (`reason: no-button`), or went silent again by itself (`muted-again`).
+  It is saved as `instagramAudioHealth` and the popup shows a warning.
+- absent: auto-unmute is off in the popup (report it as skipped; do not change settings), or no
+  player played yet.
+
+Steps, in the same tab:
+
+1. Open https://www.instagram.com/reels/ and click once on an empty area of the page, not the video
+   (Chrome needs one click before sound). Wait about 5 seconds, then run:
+
+   ```js
+   ({audio: document.documentElement.dataset.superchromeAudioHealth,
+     withSound: [...document.querySelectorAll('video')].filter(v => !v.paused && !v.muted).length,
+     button: [...document.querySelectorAll('svg[aria-label="Audio is muted"], svg[aria-label="Audio is playing"]')].length > 0})
+   ```
+
+   It passes when `audio` is `ok`, `withSound` is 1 and `button` is true.
+2. Press the Down arrow key for the next reel, wait 3 seconds and run it again: still `ok` and 1.
+3. Open https://www.instagram.com/explore/ and wait 5 seconds: `withSound` must be 0 (previews stay
+   silent). Click one video tile; after 3 seconds `withSound` must be exactly 1 (only the opened reel,
+   never the preview under it).
+
+Never open someone's story for this check: Instagram tells them you viewed it.
+
+When it fails: compare Instagram's player with what `instagram-audio.js` expects (the audio button's
+`aria-label`, one video per player), update it and `tests/instagram-audio.cjs`, then continue with
+step 2 below.
+
 ## When a site fails
 
 1. Inspect the live page structure and update that site's focus script so the main rule hides the
@@ -60,5 +97,6 @@ not change settings. If the site shows a login page, report it and skip it.
    extension reloads itself, then check the site again in Chrome, in light and dark mode.
 4. Commit and push to `main` (see `AGENTS.md`).
 
-Finish with a short report: one line per site (pass, fixed, skipped or failed, with the reason).
+Finish with a short report: one line per site and one for Instagram sound (pass, fixed, skipped or
+failed, with the reason).
 Close the tab you opened.

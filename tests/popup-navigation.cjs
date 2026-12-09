@@ -51,7 +51,7 @@ assert.equal(d.querySelector('#tools-app #download-panel, #tools-app #url'),null
 assert.ok(d.querySelector('#tools-app #guard-panel #enabled'));
 assert.ok(d.querySelector('#guard-panel #site'),'current-site switch lives inside the popup blocker card');
 const tile=instagram.querySelector('#instagram-audio-enabled').closest('.tile');
-assert.match(tile.querySelector('.d').textContent,/mute the current one/,'every switch shows its explanation on the tile');
+assert.match(tile.querySelector('.d').textContent,/Previews in Explore stay silent, and you can still mute the one you watch/,'every switch shows its explanation on the tile');
 w.eval(read('popup-ui.js'));const audio=tile.querySelector('input');audio.disabled=false;const was=audio.checked;tile.querySelector('.d').click();
 assert.equal(audio.checked,!was,'clicking anywhere on a tile flips its switch');
 d.getElementById('instagram-tab').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
