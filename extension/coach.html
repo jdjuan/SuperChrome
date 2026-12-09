@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Call Coach · SuperChrome</title>
 <style>
-:root{color-scheme:light;--bg:#ffffff;--text:#182238;--muted:#526078;--line:#d6deeb;--accent:#294cc7;--ink:#ffffff;--wash:#e7eefc}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1c2940;--text:#eef3ff;--muted:#b9c6dd;--line:#3b4b68;--accent:#aec3ff;--ink:#142346;--wash:#2a3d61}}
+:root{color-scheme:light;--bg:#ffffff;--text:#182238;--muted:#526078;--line:#d6deeb;--accent:#294cc7;--ink:#ffffff;--wash:#e7eefc;--rec:#b3261e;--ok:#0b7a43}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1c2940;--text:#eef3ff;--muted:#b9c6dd;--line:#3b4b68;--accent:#aec3ff;--ink:#142346;--wash:#2a3d61;--rec:#ffb4ab;--ok:#8fe0b0}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:500 13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
@@ -25,6 +25,23 @@ select{width:100%;padding:8px 30px 8px 10px;border:1px solid var(--line);border-
  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat}
 select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #next-source{font-size:12px}
+.field{display:flex;flex-direction:column;gap:6px}
+textarea{width:100%;min-height:72px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:13px;color:var(--text);background:var(--bg);resize:vertical}
+textarea::placeholder{color:var(--muted)}
+textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+.say{display:flex;align-items:center;gap:8px;min-height:30px}
+button.secondary{display:inline-flex;align-items:center;gap:6px;flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;background:transparent;color:var(--accent)}
+button.secondary:hover{background:var(--wash)}
+button.secondary svg{width:15px;height:15px;stroke:currentColor}
+button.secondary[data-recording]{border-color:var(--rec);color:var(--rec)}
+button.secondary[data-recording] svg{display:none}
+button.secondary[data-recording]::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--rec)}
+button:disabled{cursor:progress}
+#next-say-status{flex:1;min-width:0;font-size:12px;color:var(--muted)}
+#next-say-status[data-error]{color:var(--rec)}
+#next-saved{margin-left:auto;font-size:12px;font-weight:700;color:var(--ok)}
+.hint{font-size:12px}
+hr{width:100%;margin:4px 0;border:0;border-top:1px solid var(--line)}
 #next-items h2{margin:12px 0 4px;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 #next-items ul{margin:0;padding:0 0 0 18px}
 #next-items li{margin:2px 0}
@@ -41,11 +58,20 @@ select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 <main id="next" hidden>
 <header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z"/></svg><h1>Call Coach</h1></header>
 <div><div class="eyebrow">Before you join</div><strong id="next-title"></strong></div>
-<label for="next-type">Kind of call</label>
+<section class="field">
+<label for="next-purpose">What is this call about?</label>
+<textarea id="next-purpose" rows="3" maxlength="600" placeholder="Example: show Ana the new onboarding and get her opinion before Friday."></textarea>
+<div class="say"><button id="next-say" class="secondary" type="button" title="Say it out loud instead of typing. Click again when you are done."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 00-3 3v6a3 3 0 006 0V6a3 3 0 00-3-3zM5 11a7 7 0 0014 0M12 18v3"/></svg><span>Say it</span></button><span id="next-say-status" role="status"></span><small id="next-saved" aria-live="polite"></small></div>
+<p class="hint">Call Coach suggests the questions that get you what you want from this call.</p>
+</section>
+<hr>
+<section class="field">
+<label for="next-type">Playbook</label>
 <select id="next-type"></select>
 <p id="next-source"></p>
 <div id="next-items" aria-label="What this kind of call covers"></div>
-<p class="note">The checklist starts when you join. You can still change the kind of call during it.</p>
+</section>
+<p class="note">The checklist starts when you join. You can change both during the call.</p>
 </main>
 <script src="theme.js"></script><script src="meet-coach.js"></script><script src="coach.js"></script>
 </body></html>

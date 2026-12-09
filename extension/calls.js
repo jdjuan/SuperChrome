@@ -76,12 +76,13 @@
   return box;
  }
 
- // Call Coach after the call: the kind of call, what the checklist covered and who promised what.
+ // Call Coach after the call: what you said it was about, the kind of call, what the checklist covered and who promised what.
  function coachSummary(call) {
   const coach = call.coach || {}, items = coach.items || [], followups = coach.followups || [], talk = T.talk(call);
-  if (!items.length && !followups.length && talk?.share == null) return null;
+  if (!items.length && !followups.length && talk?.share == null && !coach.purpose) return null;
   const done = items.filter(i => i.done).length, counted = items.filter(i => !i.skipped).length;
   const box = el('section', { className: 'coach' }, el('h3', {}, 'Call Coach', items.length ? el('span', { className: 'badge', textContent: coach.type }) : null, items.length ? el('span', { className: 'coach-count', textContent: `${done} of ${counted} covered` }) : null));
+  if (coach.purpose) box.append(el('p', { className: 'coach-purpose' }, el('b', { textContent: 'About this call: ' }), coach.purpose));
   // Talk time, like the meter during the call: your share, your longest stretch without a break, your questions.
   if (talk?.share != null) {
    const asked = T.questions(call);
@@ -141,11 +142,12 @@
   const shots = [...(await S.shots(call.id)), ...(call.suggestions || []).map((s, i) => ({ ...s, i, hint: true }))].sort((a, b) => a.t - b.t);
   const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm' };
   // Each suggestion can be rated here too, with a note on why. The ratings are what the suggestions learn from.
+  const TITLES = { 'Used it': 'I asked or said this', Good: 'Right for that moment, even if I did not use it', 'Good, not here': 'A good question, but not for this call: it did not fit what the call was about', 'Not useful': 'Wrong, late, obvious or beside the point' };
   const rating = s => {
    const row = el('div', { className: 'rate' });
-   const choices = [['Used it', () => s.used === true, () => ({ used: s.used === true ? null : true })], ['Good', () => s.rating === 'good', () => ({ rating: s.rating === 'good' ? null : 'good' })], ['Not useful', () => s.rating === 'bad', () => ({ rating: s.rating === 'bad' ? null : 'bad' })]];
+   const choices = [['Used it', () => s.used === true, () => ({ used: s.used === true ? null : true })], ['Good', () => s.rating === 'good', () => ({ rating: s.rating === 'good' ? null : 'good' })], ['Good, not here', () => s.rating === 'misfit', () => ({ rating: s.rating === 'misfit' ? null : 'misfit' })], ['Not useful', () => s.rating === 'bad', () => ({ rating: s.rating === 'bad' ? null : 'bad' })]];
    const buttons = choices.map(([label, on, change]) => {
-    const button = el('button', { type: 'button', textContent: label });
+    const button = el('button', { type: 'button', textContent: label, title: TITLES[label] || '' });
     button.addEventListener('click', async () => { const next = change(); Object.assign(s, next); paintRate(); await send({ type: 'callRate', callId: call.id, i: s.i, ...next }); });
     return button;
    });

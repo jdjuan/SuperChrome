@@ -1,10 +1,12 @@
 (() => {
  if (globalThis.SuperChromeMeetCoach) return;
- // Call Coach: the panel on a recorded Meet call. It shows the kind of call (its playbook), the checklist of
- // what this kind of call should cover, ticked by AI as the conversation gets there (or by you with a click;
- // an item that does not apply to this call can be skipped, and leaves the count),
- // one suggestion at a time when there is something worth asking or saying, and the promises heard so far
- // with their dates. Every suggestion can be rated (used it, good, not useful); the ratings stay with the call.
+ // Call Coach: the panel on a recorded Meet call. It shows what you said the call is about (you can write or change
+ // it here), the kind of call (its playbook), the checklist of what this kind of call should cover, ticked by AI as
+ // the conversation gets there (or by you with a click; an item that does not apply to this call can be skipped, and
+ // leaves the count), one suggestion at a time when there is something worth asking or saying, and the promises heard
+ // so far with their dates. Without a specific playbook ("Any call") the checklist is only the goal and the next steps.
+ // Every suggestion can be rated (used it, good, good but not for this call, not useful); the ratings stay with the
+ // call, and the AI reads them during it.
  // The same panel runs in two places: on the Meet page (meet-recorder.js starts and stops it) and in Chrome's
  // side panel (coach.js), which stays in view while you present another tab and is not part of a shared tab.
  // While the side panel is open the one on the Meet page hides; when Call Coach is set to live in the side panel
@@ -18,7 +20,8 @@
   logo: 'M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z',
   side: 'M5 4h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1zM14 4v16',
   fold: 'M6 15l6-6 6 6', check: 'M5 12.5l4.2 4.2L19 7', close: 'M6 6l12 12M18 6L6 18',
-  skip: 'M5.6 5.6l12.8 12.8M12 21a9 9 0 100-18 9 9 0 000 18z', back: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11', dash: 'M7 12h10'
+  skip: 'M5.6 5.6l12.8 12.8M12 21a9 9 0 100-18 9 9 0 000 18z', back: 'M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11', dash: 'M7 12h10',
+  edit: 'M4 20h4L18.5 9.5a2.1 2.1 0 00-4-4L4 16v4zM13.5 6.5l4 4', plus: 'M12 5v14M5 12h14'
  };
  const CSS = `
   :host{--ok:#0b7a43;--okwash:#e3f4ea;--warn:#8a5300;--warnwash:#fff1d6;--wash:#e7eefc;--line:#d6deeb;--shadow:0 18px 48px #0f1b3340}
@@ -62,8 +65,8 @@
   .talk .value{white-space:nowrap}
   .cue .text{font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
   .cue .why{margin:4px 0 0;font-size:11.5px;color:var(--sc-muted,#526078)}
-  .rate{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
-  button.chip{padding:3px 10px;border:1px solid var(--sc-accent,#294cc7);border-radius:999px;background:transparent;color:var(--sc-accent,#294cc7);font-size:11px;font-weight:700;cursor:pointer}
+  .rate{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:5px;margin-top:8px}
+  button.chip{white-space:nowrap;text-align:center;padding:3px 8px;border:1px solid var(--sc-accent,#294cc7);border-radius:999px;background:transparent;color:var(--sc-accent,#294cc7);font-size:11px;font-weight:700;cursor:pointer}
   button.chip:hover{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
   button.chip.bad{border-color:var(--sc-muted,#526078);color:var(--sc-muted,#526078)}
   button.chip.bad:hover{background:var(--sc-muted,#526078);color:var(--sc-surface,#fff)}
@@ -75,6 +78,21 @@
    background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat}
   select:hover{border-color:var(--sc-accent,#294cc7)}
   .source{padding-left:2px;font-size:11px;color:var(--sc-muted,#526078)}
+  .purpose{margin-bottom:10px}
+  .purpose .shown{display:flex;align-items:flex-start;gap:4px;padding:7px 4px 7px 10px;border-radius:10px;background:var(--wash)}
+  .purpose .label{display:block;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--sc-muted,#526078)}
+  .purpose .said{flex:1;min-width:0;overflow-wrap:anywhere;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  .purpose .shown button.icon{width:24px;height:24px}
+  button.add{display:flex;align-items:center;gap:6px;width:100%;padding:7px 10px;border:1px dashed var(--line);border-radius:10px;background:transparent;color:var(--sc-muted,#526078);font-size:12px;font-weight:650;text-align:left;cursor:pointer}
+  button.add:hover{border-color:var(--sc-accent,#294cc7);color:var(--sc-text,#182238)}
+  button.add svg{width:14px;height:14px;flex:none}
+  .purpose textarea{display:block;width:100%;min-height:64px;padding:7px 10px;border:1px solid var(--sc-accent,#294cc7);border-radius:10px;resize:vertical;font:inherit;font-size:12.5px;color:inherit;background:var(--sc-surface,#fff)}
+  .purpose textarea:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:-2px}
+  .purpose .actions{display:flex;align-items:center;gap:6px;margin-top:6px}
+  .purpose .actions small{margin-left:auto;font-size:11px;color:var(--sc-muted,#526078)}
+  button.save{padding:4px 12px;border:0;border-radius:999px;background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff);font-size:11.5px;font-weight:700;cursor:pointer}
+  button.cancel{padding:4px 10px;border:0;border-radius:999px;background:transparent;color:var(--sc-muted,#526078);font-size:11.5px;font-weight:700;cursor:pointer}
+  button.cancel:hover{background:var(--sc-button,#edf1f8);color:var(--sc-text,#182238)}
   .progress{display:flex;align-items:center;gap:8px;margin-bottom:8px}
   .bar{display:flex;flex:1;gap:5px}.bar span{display:flex;flex:1;gap:2px}
   .bar i{flex:1;height:5px;border-radius:3px;background:var(--line);transition:background .3s}
@@ -122,7 +140,7 @@
  let ui = { collapsed: false, x: null, y: null };
  const manual = new Map(); // stage name: open or closed by hand
  let hiddenCue = -1, timeCue = null, timeWarned = false, known = new Set(), dragged = false;
- let talkCue = null, talkSeen = new Set(), talkAt = -Infinity;
+ let talkCue = null, talkSeen = new Set(), talkAt = -Infinity, editing = false;
  // Call Coach lives in the side panel: on the Meet page only the small bar shows.
  const compact = () => !side && state?.place === 'side';
  // What the suggestion box shows: AI's suggestion first, then a time reminder, then a talk time nudge.
@@ -170,10 +188,22 @@
   const cueHead = el('header'); cueHead.append(cueKind, cueClose);
   const cueText = el('div', 'text'), cueWhy = el('p', 'why');
   // Rating: one tap, kept with the call. It is what the suggestions learn from.
-  const rate = el('div', 'rate'), used = el('button', 'chip used', 'Used it'), good = el('button', 'chip good', 'Good'), bad = el('button', 'chip bad', 'Not useful');
-  used.title = 'I asked or said this'; good.title = 'A good suggestion, even if I did not use it'; bad.title = 'Wrong, late, obvious or beside the point';
-  rate.setAttribute('role', 'group'); rate.setAttribute('aria-label', 'Rate this suggestion'); rate.append(used, good, bad);
+  const rate = el('div', 'rate'), used = el('button', 'chip used', 'Used it'), good = el('button', 'chip good', 'Good'), misfit = el('button', 'chip misfit', 'Good, not here'), bad = el('button', 'chip bad', 'Not useful');
+  used.title = 'I asked or said this'; good.title = 'Right for this moment, even if I did not use it'; misfit.title = 'A good question, but not for this call: it does not fit what the call is about'; bad.title = 'Wrong, late, obvious or beside the point';
+  rate.setAttribute('role', 'group'); rate.setAttribute('aria-label', 'Rate this suggestion'); rate.append(used, good, misfit, bad);
   cue.append(cueHead, cueText, cueWhy, rate);
+  // What the call is about, in your words: shown, or a button to write it. Suggestions follow it.
+  const purpose = el('section', 'purpose'), shown = el('div', 'shown'), saidBox = el('div'), said = el('div', 'said'), editPurpose = el('button', 'icon');
+  editPurpose.append(svg('edit')); editPurpose.setAttribute('aria-label', 'Change what this call is about'); editPurpose.title = 'Change it';
+  saidBox.style.cssText = 'flex:1;min-width:0'; saidBox.append(el('span', 'label', 'About this call'), said); shown.append(saidBox, editPurpose);
+  const addPurpose = el('button', 'add'); addPurpose.append(svg('plus'), el('span', '', 'What is this call about?'));
+  addPurpose.title = 'Say in a few words what you want from this call. Suggestions follow it.';
+  const purposeForm = el('div', 'form'), purposeInput = el('textarea'), purposeSave = el('button', 'save', 'Save'), purposeCancel = el('button', 'cancel', 'Cancel'), purposeActions = el('div', 'actions');
+  purposeInput.rows = 3; purposeInput.maxLength = 600; purposeInput.setAttribute('aria-label', 'What this call is about');
+  purposeInput.placeholder = 'Example: show Ana the new onboarding and get her opinion before Friday.';
+  purposeActions.append(purposeSave, purposeCancel, el('small', '', 'Enter to save'));
+  purposeForm.append(purposeInput, purposeActions); purposeForm.hidden = true;
+  purpose.append(shown, addPurpose, purposeForm);
   // The kind of call, the checklist and the follow-ups.
   const body = el('div', 'body'), type = el('div', 'type'), select = el('select'), source = el('span', 'source');
   select.setAttribute('aria-label', 'Kind of call'); select.title = 'The kind of call decides the checklist and what is suggested';
@@ -185,11 +215,11 @@
   meter.append(fit, you); talk.append(el('span', 'label', 'Talk time'), meter, talkValue);
   const stages = el('div', 'stages'), follow = el('section', 'follow'), followList = el('ul');
   follow.append(el('h3', '', 'Follow-ups'), followList);
-  body.append(type, progress, talk, stages, follow);
+  body.append(purpose, type, progress, talk, stages, follow);
   panel.append(head, cue, body);
   shadow.append(style, panel);
   (document.body || document.documentElement).append(host);
-  els = { panel, head, tally, time, toSide, fold, cue, cueKind, cueText, cueWhy, rate, body, type, select, source, progress, bar, count, talk, fit, you, talkValue, stages, follow, followList };
+  els = { panel, head, tally, time, toSide, fold, cue, cueKind, cueText, cueWhy, rate, body, purpose, shown, said, addPurpose, purposeForm, purposeInput, type, select, source, progress, bar, count, talk, fit, you, talkValue, stages, follow, followList };
 
   fold.addEventListener('click', () => { ui.collapsed = !ui.collapsed; save(); render(); });
   toSide.addEventListener('click', () => (side ? close() : send({ type: 'meetCoachSide' }))); // a side panel closes like a window
@@ -204,8 +234,20 @@
   select.addEventListener('change', () => { manual.clear(); set('type', { name: select.value }); });
   used.addEventListener('click', () => answer({ used: true }));
   good.addEventListener('click', () => answer({ used: false, rating: 'good' }));
+  misfit.addEventListener('click', () => answer({ used: false, rating: 'misfit' }));
   bad.addEventListener('click', () => answer({ used: false, rating: 'bad' }));
   cueClose.addEventListener('click', () => answer({ used: false }));
+  // Writing what the call is about. Keys typed here stay here: Meet's shortcuts never see them.
+  const openPurpose = () => { editing = true; purposeInput.value = state?.purpose || ''; render(); purposeInput.focus(); };
+  const closePurpose = () => { editing = false; render(); };
+  const savePurpose = () => { const text = purposeInput.value.trim(); editing = false; if (state) state.purpose = text; render(); set('purpose', { text }); };
+  addPurpose.addEventListener('click', openPurpose); editPurpose.addEventListener('click', openPurpose);
+  purposeSave.addEventListener('click', savePurpose); purposeCancel.addEventListener('click', closePurpose);
+  for (const kind of ['keydown', 'keyup', 'keypress']) purposeInput.addEventListener(kind, event => event.stopPropagation());
+  purposeInput.addEventListener('keydown', event => {
+   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); savePurpose(); }
+   else if (event.key === 'Escape') { event.preventDefault(); closePurpose(); }
+  });
   if (!side) drag(head, panel);
  }
 
@@ -220,7 +262,7 @@
   hiddenCue = cue.i; state.cue = null;
   render(); set('cue', { i: cue.i, ...given });
  }
- addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !els.cue.hidden) answer({ used: false }); }, true);
+ addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !els.cue.hidden && !editing) answer({ used: false }); }, true);
 
  function drag(handle, panel) {
   let from = null;
@@ -300,14 +342,22 @@
   els.tally.textContent = counted.length ? `${done}/${counted.length}` : '';
   tick();
 
-  // Kind of call.
+  // What the call is about: yours to write or change at any time.
+  const purpose = state.purpose || '';
+  els.shown.hidden = editing || !purpose; els.addPurpose.hidden = editing || !!purpose; els.purposeForm.hidden = !editing;
+  els.said.textContent = purpose; els.said.title = purpose;
+
+  // Kind of call. The general one is the call without a specific playbook: only the goal and the next steps.
   els.type.hidden = els.progress.hidden = els.stages.hidden = !state.checklist;
-  if (els.select.dataset.names !== state.types.join('|')) {
-   els.select.replaceChildren(...state.types.map(name => { const o = el('option', '', name); o.value = name; return o; }));
-   els.select.dataset.names = state.types.join('|');
+  const names = state.types.join('|') + '|' + (state.generic || '');
+  if (els.select.dataset.names !== names) {
+   els.select.replaceChildren(...state.types.map(name => { const o = el('option', '', name === state.generic ? `${name} (no playbook)` : name); o.value = name; return o; }));
+   els.select.dataset.names = names;
   }
   if (els.select.value !== state.type && root?.activeElement !== els.select) els.select.value = state.type;
-  els.source.textContent = SOURCE[state.source] ?? ''; els.source.hidden = !SOURCE[state.source];
+  // With what the call is about, nothing detects a playbook any more.
+  const source = state.type !== state.generic ? SOURCE[state.source] ?? '' : purpose ? 'Only the goal and the next steps. Suggestions follow what this call is about.' : state.source === 'default' ? SOURCE.default : 'Only the goal and the next steps.';
+  els.source.textContent = source; els.source.hidden = !source;
 
   // Progress: one segment per item, grouped by stage.
   const stageNames = [...new Set(items.map(i => i.stage))], now = stageNames.find(name => counted.some(i => i.stage === name && !i.done));
@@ -382,7 +432,7 @@
   async start(call) {
    this.stop();
    callId = call.callId; startedAt = call.startedAt; state = null; hiddenCue = -1; timeCue = null; timeWarned = false; known = new Set(); manual.clear();
-   talkCue = null; talkSeen = new Set(); talkAt = -Infinity;
+   talkCue = null; talkSeen = new Set(); talkAt = -Infinity; editing = false;
    let reply = null, saved = {};
    side = !!call.side;
    try { [reply, saved] = await Promise.all([send({ type: side ? 'coachGet' : 'meetCoachGet', callId }), chrome.storage.local.get({ meetCoachUi: null })]); } catch { /* reloaded */ }

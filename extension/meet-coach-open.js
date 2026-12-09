@@ -5,7 +5,9 @@
  // Chrome opens a side panel only from a click, so the first click on a meeting's page opens it: usually "Join now".
  // Each meeting opens it once; closed by hand it stays closed (the small Call Coach bar on the call opens it again).
  // Before joining, a small button on Meet's "Ready to join?" screen names the playbook the call will start with.
- // It opens the side panel, where you can pick another one before you join.
+ // It opens the side panel, where you can pick another one, or say what the call is about, before you join.
+ // Said out loud: this page records the microphone for it (Meet already has access to it here, so nothing new is
+ // asked) and hands the recording to the background, which transcribes it.
  const TICK_MS = 4000;
  const meetingCode = () => location.pathname.match(/^\/([a-z]{3,4}-[a-z]{4}-[a-z]{3,4})(?:$|[/?])/i)?.[1] || '';
  // The red hang-up button only exists while you are inside a call (the same test as meet-recorder.js).
@@ -84,6 +86,50 @@
   const reply = await send({ type: 'meetUpcoming', code: now, title: title() });
   show(waiting === now && reply?.ok ? reply.type : '');
  }
+ // Saying what the call is about: start, stop (answers with the recording) or cancel, asked by the side panel.
+ // Never kept longer than 2 minutes, and the microphone is let go as soon as it stops.
+ const DICTATE_MS = 2 * 60 * 1000;
+ let dictation = null;
+ function release() {
+  if (!dictation) return;
+  clearTimeout(dictation.timer);
+  for (const track of dictation.stream.getTracks()) track.stop();
+  dictation = null;
+ }
+ function cancel() { try { if (dictation && dictation.recorder.state !== 'inactive') dictation.recorder.stop(); } catch { /* already stopped */ } release(); }
+ async function base64(blob) {
+  const data = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+  return btoa(text);
+ }
+ async function dictate(action) {
+  if (action === 'start') {
+   cancel();
+   let stream;
+   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+   catch { return { ok: false, error: 'Meet has no access to your microphone. Allow it for Meet, then try again.' }; }
+   const type = globalThis.MediaRecorder?.isTypeSupported?.('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
+   const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
+   recorder.addEventListener('dataavailable', event => { if (event.data?.size) chunks.push(event.data); });
+   recorder.start();
+   dictation = { stream, recorder, chunks, timer: setTimeout(cancel, DICTATE_MS) };
+   return { ok: true };
+  }
+  if (action !== 'stop' || !dictation) { cancel(); return { ok: true, data: '' }; }
+  const { recorder, chunks } = dictation, stopped = new Promise(resolve => recorder.addEventListener('stop', resolve, { once: true }));
+  recorder.stop(); await stopped; release();
+  const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+  return { ok: true, data: blob.size ? await base64(blob) : '', mime: blob.type };
+ }
+ try {
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+   if (message?.type !== 'coachDictate') return;
+   dictate(message.action).then(respond, error => { cancel(); respond({ ok: false, error: error.message }); });
+   return true;
+  });
+ } catch { /* SuperChrome was reloaded */ }
+
  read().then(tick);
  chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local') read().then(tick); });
  setInterval(tick, TICK_MS);

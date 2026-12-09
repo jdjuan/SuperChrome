@@ -12,17 +12,14 @@
  // The built-in ones below work for anyone; a playbook with the same name in the user's own text replaces it,
  // and one with only its heading renames it (for example "## Playbook: 🔵 Any call": names compare without emoji).
  // A section "## Lessons" holds what the user taught Call Coach by rating its suggestions; it applies to every call.
+ // "Any call" is the one without a specific playbook: its checklist is only the goal at the start and the next steps
+ // at the end, and what the user says the call is about (its purpose) guides the suggestions.
  const GENERIC = 'Any call';
  const BUILTIN = `## Playbook: Any call
-Use when: no other playbook matches the call.
+Use when: no other playbook matches the call: most calls, which have a goal but no fixed structure.
 Talk share: 15-70
-- [Open] Introduce yourself if you haven't met
-- [Open] Say what this call is for and agree on it
-- [Open] Check how much time they have
-- [During] Ask what they want from this call before you explain
-- [Close] Recap what was decided
-- [Close] Every promise has an owner and a date
-- [Close] Next step with a date
+- [Open] Agree on the goal of the call
+- [Close] Next steps: who does what, by when
 
 ## Playbook: Sales or discovery call
 Use when: someone who is not a client yet asks about what you sell.

@@ -244,7 +244,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.deepEqual(plain(P.checklist(sales, [{ text: 'Introduce yourself', done: true, by: 'you', t: 5 }]).map(i => [i.id, i.done, i.by || ''])), [['c1', true, 'you'], ['c2', false, ''], ['c3', false, '']], 'ticks survive a change of playbook');
  assert.equal(P.library('## Playbook: Any call\n- [Open] Mine').find(t => t.name === 'Any call').items.length, 1, 'your playbook replaces the built-in one with the same name');
  const coloured = P.library('## Playbook: 🔵 Any call\n\n## Playbook: 🔴 Mine\n- [Open] Hello\n\n## Lessons\nNever ask for a date for small things.\n\n## Playbook: 🟡 Other\nNote.');
- assert.equal(coloured[0].name, '🔵 Any call'); assert.equal(coloured[0].items.length, 7, 'a heading alone renames a built-in playbook'); assert.equal(P.generic(coloured).name, '🔵 Any call'); assert.equal(P.find(coloured, 'any call').name, '🔵 Any call');
+ assert.equal(coloured[0].name, '🔵 Any call'); assert.equal(coloured[0].items.length, 2, 'a heading alone renames a built-in playbook'); assert.equal(P.generic(coloured).name, '🔵 Any call'); assert.equal(P.find(coloured, 'any call').name, '🔵 Any call');
  assert.deepEqual(plain(P.find(coloured, 'Mine').notes.filter(Boolean)), [], 'lessons are not part of the playbook before them'); assert.equal(P.find(coloured, 'Other').notes.join(''), 'Note.');
  assert.equal(P.lessons('## Playbook: A\nx\n## Lessons\nNever ask for a date for small things.\n\n## Playbook: B', '## Lessons\nBe brief.'), 'Never ask for a date for small things.\n\nBe brief.');
  assert.match(G.request({ startedAt: 0, turns: [] }, T, { lessons: 'Be brief.' }).messages[1].content, /Lessons from the user's ratings[^\n]*\nBe brief\./); assert.doesNotMatch(G.request({ startedAt: 0, turns: [] }, T, {}).messages[1].content, /Lessons from/);
@@ -316,6 +316,14 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.deepEqual(plain(db.calls.get('call-3').suggestions[1]), { t: 400000, kind: 'ask', text: 'Pregunta por su presupuesto', why: '' }, 'cleared');
  await ask({ type: 'callRate', callId: 'call-3', i: 1, rating: 'bad', note: 'Already answered' }, {});
  assert.equal(T.answerOf({ used: true, rating: 'good' }), 'used, good'); assert.equal(T.answerOf({ used: false }), 'dismissed'); assert.equal(T.answerOf({}), '');
+ // Good, but not for this call: a good question that did not fit what the call is about. The AI reads every answer.
+ await ask({ type: 'callRate', callId: 'call-3', i: 0, rating: 'misfit' }, {});
+ assert.equal(db.calls.get('call-3').suggestions[0].rating, 'misfit'); assert.equal(T.answerOf(db.calls.get('call-3').suggestions[0]), 'used, good, not here');
+ await ask({ type: 'callRate', callId: 'call-3', i: 0, rating: 'nonsense' }, {});
+ assert.equal(db.calls.get('call-3').suggestions[0].rating, undefined, 'only known ratings are kept');
+ const answered = G.request({ startedAt: 0, turns: [], suggestions: [{ t: 0, kind: 'ask', text: 'A', rating: 'misfit', used: false }, { t: 0, kind: 'ask', text: 'B', rating: 'bad', used: false }, { t: 0, kind: 'ask', text: 'C', used: true }, { t: 0, kind: 'ask', text: 'D' }] }, T, {}).messages[1].content;
+ assert.match(answered, /ask: A \(the user: good, but not for this call\)\n- \[00:00\] ask: B \(the user: not useful\)\n- \[00:00\] ask: C \(the user: used it\)\n- \[00:00\] ask: D\n/);
+ assert.match(G.SYSTEM, /"good, but not for this call"/);
  // The side panel: an extension page asks which call is on and acts on it; your click on the panel's button opens it.
  const onNow = await ask({ type: 'coachLive' }, {});
  assert.equal(onNow.callId, 'call-3'); assert.equal(onNow.state.type, 'Sales'); assert.equal(onNow.state.side, false);
@@ -338,7 +346,19 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // Picking the kind of call yourself: ticks carry over, the length you set stays, and the meeting link remembers it.
  coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'type', name: 'Any call' })).state;
  assert.equal(coach.type, 'Any call'); assert.equal(coach.source, 'you'); assert.equal(coach.plannedMin, 60);
- assert.equal(coach.items.find(i => /Introduce yourself/.test(i.text)).done, false, 'a different wording is a different item');
+ assert.deepEqual(plain(coach.items.map(i => [i.stage, i.text, i.done])), [['Open', 'Agree on the goal of the call', false], ['Close', 'Next steps: who does what, by when', false]], 'without a specific playbook: only the goal and the next steps');
+ assert.equal(coach.generic, 'Any call'); assert.equal(coach.purpose, '');
+ // What the call is about, written during the call: it stays when the playbook changes, and goes with every check.
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'purpose', text: '  Show Ana the new onboarding\n\n\n\nand get her opinion  ' })).state;
+ assert.equal(coach.purpose, 'Show Ana the new onboarding\n\nand get her opinion');
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'type', name: 'Sales' })).state;
+ assert.equal(coach.purpose, 'Show Ana the new onboarding\n\nand get her opinion', 'a change of playbook keeps it');
+ coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'type', name: 'Any call' })).state;
+ const withPurpose = G.request(db.calls.get('call-3'), T, { generic: 'Any call', wantType: false }).messages[1].content;
+ assert.match(withPurpose, /This call's playbook: Any call, the general one \(no specific playbook\)/);
+ assert.match(withPurpose, /What the user says this call is about \(their own words; the purpose of the call\):\nShow Ana the new onboarding/);
+ assert.doesNotMatch(G.request({ startedAt: 0, turns: [], coach: { type: 'Sales' } }, T, { generic: 'Any call' }).messages[1].content, /general one|What the user says/);
+ assert.match(T.coachText(db.calls.get('call-3')), /^About this call: Show Ana the new onboarding/m);
  assert.deepEqual(plain(storage.meetTypes), { 'coa-chin-gup': 'Any call' });
  const text3 = T.toText({ ...db.calls.get('call-3'), coach: { type: 'Sales', items: [{ text: 'A', done: true }, { text: 'B', done: false }], followups: [{ who: 'You', what: 'Send the sample', when: '' }] } });
  assert.match(text3, /Kind of call: Sales\nChecklist: 1 of 2 covered\. Not covered: B\.\nFollow-ups:\n- You: Send the sample \(no date\)\nSuggestions shown:\n- \[\d\d:\d\d\] Pregunta cuándo le responde su socio \(used\)\n- \[06:40\] Pregunta por su presupuesto \(not useful\): Already answered/);
@@ -357,11 +377,36 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  nextUp = (await ask({ type: 'coachPick', code: 'tra-inin-gse', name: 'any call', windowId: 42 }, {})).next;
  assert.equal(nextUp.type, 'Any call'); assert.equal(nextUp.source, 'you');
  assert.equal((await ask({ type: 'meetUpcoming', code: 'tra-inin-gse', title: 'x' }, waitTab)).type, 'Any call', 'the button on the Meet page names it too');
+ // Before joining you also say what the call is about: typed, or out loud through the Meet tab's microphone.
+ assert.deepEqual(plain(await ask({ type: 'coachPurpose', code: 'tra-inin-gse', text: ' Learn how Dafny runs sales calls ' }, {})), { ok: true });
+ nextUp = (await ask({ type: 'coachLive', windowId: 42 }, {})).next;
+ assert.equal(nextUp.purpose, 'Learn how Dafny runs sales calls'); assert.equal(nextUp.generic, 'Any call');
+ {
+  const realSend = context.chrome.tabs.sendMessage, toTab = [];
+  context.chrome.tabs.sendMessage = async (id, m) => { toTab.push({ id, ...m }); return m.action === 'stop' ? { ok: true, data: audio('voice'), mime: 'audio/webm' } : { ok: true }; };
+  const before = requests.length;
+  answer = () => said(['speaker_0', 0, 'Quiero saber cómo cierra']);
+  assert.deepEqual(plain(await ask({ type: 'coachDictate', action: 'start', windowId: 42 }, {})), { ok: true, text: '' });
+  assert.deepEqual(plain(toTab.at(-1)), { id: 9, type: 'coachDictate', action: 'start' }, 'the Meet tab waiting to join in this window records it');
+  assert.deepEqual(plain(await ask({ type: 'coachDictate', action: 'stop' }, {})), { ok: true, text: 'Quiero saber cómo cierra' });
+  assert.equal(requests.length, before + 1); assert.equal(requests.at(-1).audio, 'voice', 'transcribed like a call');
+  assert.equal((await ask({ type: 'coachDictate', action: 'stop' }, {})).text, '', 'nothing more to stop');
+  assert.match((await ask({ type: 'coachDictate', action: 'start', windowId: 43 }, {})).error, /Open the Meet call/, 'no Meet tab waits in that window');
+  context.chrome.tabs.sendMessage = async () => ({ ok: false, error: 'Meet has no access to your microphone.' });
+  assert.equal((await ask({ type: 'coachDictate', action: 'start', windowId: 42 }, {})).error, 'Meet has no access to your microphone.');
+  context.chrome.tabs.sendMessage = realSend;
+ }
  await ask({ type: 'meetUpcoming', gone: true }, waitTab);
  assert.equal((await ask({ type: 'coachLive', windowId: 42 }, {})).next, null, 'joined: no longer waiting');
  context.crypto.randomUUID = () => 'call-5';
  await ask({ type: 'meetStart', title: 'Sales and Communication Training with Dafny', code: 'tra-inin-gse' }, waitTab);
  assert.equal(db.calls.get('call-5').coach.type, 'Any call'); assert.equal(db.calls.get('call-5').coach.source, 'you', 'the call starts with what you picked before joining');
+ assert.equal(db.calls.get('call-5').coach.purpose, 'Learn how Dafny runs sales calls', 'and with what you said it is about');
+ assert.equal(storage.meetPurpose['tra-inin-gse'], undefined, 'used once: a later call on the same link starts without it');
+ // Saved after joining (you joined while still typing): it goes to the call.
+ await ask({ type: 'coachPurpose', code: 'tra-inin-gse', text: 'Learn how Dafny closes' }, {});
+ assert.equal(db.calls.get('call-5').coach.purpose, 'Learn how Dafny closes'); assert.equal(storage.meetPurpose['tra-inin-gse'], undefined);
+ assert.equal(tabMessages.at(-1).state.purpose, 'Learn how Dafny closes', 'the panel on the call shows it');
  // Talk time: the state carries your share, the range of this kind of call and the nudge; switched off, nothing.
  db.calls.set('call-5', { ...db.calls.get('call-5'), selfName: 'Juan Herrera', micSeconds: secs(0, 400), speech: { 'Dafny Fernandes': secs(400, 500) } });
  let talkState = (await ask({ type: 'meetCoachGet', callId: 'call-5' })).state;
@@ -494,7 +539,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.deepEqual([...pd.querySelectorAll('#list .day')].map(li => li.textContent).slice(0, 1), ['Today']); assert.equal(pd.querySelectorAll('#list button').length, 2);
   assert.equal(pd.querySelectorAll('#detail .turn').length, 50); assert.match(pd.querySelector('#detail .turn time').textContent, /^\d{1,2}:\d\d/); assert.match(pd.querySelector('#detail .turn time').title, /^00:00 into the call$/);
   assert.match(pd.querySelector('#detail .more').textContent, /Show 100 more.*Show the whole call.*50 of 180 turns shown/);
-  assert.equal(pd.querySelectorAll('#detail .hint-line .rate button').length, 3, 'suggestions can be rated here');
+  assert.deepEqual([...pd.querySelectorAll('#detail .hint-line .rate button')].map(b => b.textContent), ['Used it', 'Good', 'Good, not here', 'Not useful'], 'suggestions can be rated here');
   pd.querySelector('#detail .more button').click(); await settle(10);
   assert.equal(pd.querySelectorAll('#detail .turn').length, 150); assert.match(pd.querySelector('#detail .more').textContent, /Show the last 30/);
   pd.querySelector('#detail .more button').click(); await settle(10);
@@ -533,7 +578,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   const roots = [], attach = page.Element.prototype.attachShadow;
   page.Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
   const sentToBg = [];
-  let panelState = { cues: true, checklist: true, type: 'Sales', source: 'title', types: ['Any call', 'Sales'], plannedMin: 45, followups: [{ who: 'Patricia', mine: false, what: 'Ask her partner', when: '' }, { who: 'You', mine: true, what: 'Send the sample', when: 'today' }],
+  let panelState = { cues: true, checklist: true, type: 'Sales', source: 'title', types: ['Any call', 'Sales'], generic: 'Any call', purpose: '', plannedMin: 45, followups: [{ who: 'Patricia', mine: false, what: 'Ask her partner', when: '' }, { who: 'You', mine: true, what: 'Send the sample', when: 'today' }],
    items: [{ id: 'c1', stage: 'Open', text: 'Introduce yourself', done: true, by: 'ai' }, { id: 'c2', stage: 'Discover', text: 'What they tried before', done: false }, { id: 'c3', stage: 'Close', text: 'Next step with a date', done: false }],
    cue: { i: 0, t: 30000, kind: 'ask', text: 'Pregunta cuándo le responde su socio', why: 'A promise without a date' } };
   let listener = null;
@@ -563,7 +608,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   all('.item')[1].click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'check', id: 'c2', done: true });
   assert.equal(all('.item')[1].getAttribute('aria-checked'), 'true');
-  assert.deepEqual(all('.rate button').map(b => b.textContent), ['Used it', 'Good', 'Not useful']);
+  assert.deepEqual(all('.rate button').map(b => b.textContent), ['Used it', 'Good', 'Good, not here', 'Not useful']);
   q('.used').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 0, used: true }); assert.equal(q('.cue').hidden, true);
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 1, text: 'Otra' } } });
@@ -572,6 +617,32 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 2, text: 'Una más' } } });
   q('.good').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 2, used: false, rating: 'good' });
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 3, text: 'Buena, pero no aquí' } } });
+  q('.misfit').click();
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 3, used: false, rating: 'misfit' }); assert.equal(q('.cue').hidden, true);
+  // What the call is about: a button to write it, Enter saves, Escape leaves it as it was (and leaves the suggestion alone).
+  assert.equal(q('.purpose .add').hidden, false); assert.equal(q('.purpose .shown').hidden, true); assert.equal(q('.purpose .form').hidden, true);
+  q('.purpose .add').click();
+  assert.equal(q('.purpose .form').hidden, false); assert.equal(root.activeElement, q('.purpose textarea'));
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 4, text: 'Sigue aquí' } } });
+  q('.purpose textarea').value = 'Mostrarle a Ana el onboarding';
+  page.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(q('.cue').hidden, false, 'Escape while writing is not an answer to the suggestion');
+  q('.purpose textarea').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'purpose', text: 'Mostrarle a Ana el onboarding' });
+  assert.equal(q('.purpose .form').hidden, true); assert.equal(q('.purpose .shown').hidden, false); assert.equal(q('.purpose .said').textContent, 'Mostrarle a Ana el onboarding');
+  q('.purpose .shown button').click(); assert.equal(q('.purpose textarea').value, 'Mostrarle a Ana el onboarding', 'changing it starts from what it says');
+  q('.purpose textarea').value = 'Otra cosa';
+  q('.purpose textarea').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(q('.purpose .said').textContent, 'Mostrarle a Ana el onboarding'); assert.equal(sentToBg.at(-1).text, 'Mostrarle a Ana el onboarding');
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null } });
+  // The general playbook reads as no playbook; with what the call is about, nothing is detected any more.
+  assert.deepEqual(all('select option').map(o => [o.value, o.textContent]), [['Any call', 'Any call (no playbook)'], ['Sales', 'Sales']]);
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, type: 'Any call', source: 'default', cue: null } });
+  assert.equal(q('.source').textContent, 'Detecting the kind of call');
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, type: 'Any call', source: 'default', purpose: 'Mostrarle a Ana el onboarding', cue: null } });
+  assert.equal(q('.source').textContent, 'Only the goal and the next steps. Suggestions follow what this call is about.');
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null } });
   // The button to the side panel; while the side panel shows, the panel on the page hides.
   q('.head button.icon:not(.fold)').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSide' });
@@ -652,13 +723,27 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    const realAdd = meet.document.addEventListener.bind(meet.document);
    meet.document.addEventListener = (type, f, o) => { if (type === 'click') clicks = f; else realAdd(type, f, o); };
    meet.document.title = 'Meet - Sales and Communication Training';
-   meet.chrome = { runtime: { sendMessage: (m, cb) => { toBg.push(m); cb(m.type === 'meetUpcoming' && !m.gone ? { ok: true, type: 'Training or presentation', source: 'title' } : { ok: true }); } }, storage: { local: { get: async d => ({ ...d, ...settingsNow }) }, onChanged: { addListener() {} } } };
-   meet.setInterval = () => 0;
+   let fromBg = null, micStops = 0;
+   meet.chrome = { runtime: { sendMessage: (m, cb) => { toBg.push(m); cb(m.type === 'meetUpcoming' && !m.gone ? { ok: true, type: 'Training or presentation', source: 'title' } : { ok: true }); }, onMessage: { addListener: f => { fromBg = f; } } }, storage: { local: { get: async d => ({ ...d, ...settingsNow }) }, onChanged: { addListener() {} } } };
+   meet.setInterval = () => 0; meet.Blob = Blob; // jsdom's Blob cannot be read back
+   Object.defineProperty(meet.navigator, 'mediaDevices', { value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { micStops++; } }] }) } });
+   meet.MediaRecorder = class { constructor(stream, options) { this.state = 'inactive'; this.mimeType = options?.mimeType || 'audio/webm'; this.on = {}; } static isTypeSupported() { return true; }
+    addEventListener(type, f) { (this.on[type] ||= []).push(f); } start() { this.state = 'recording'; }
+    stop() { this.state = 'inactive'; for (const f of this.on.dataavailable || []) f({ data: new meet.Blob(['voice']) }); for (const f of this.on.stop || []) f(); } };
    const meetRoots = [], meetAttach = meet.Element.prototype.attachShadow;
    meet.Element.prototype.attachShadow = function () { const root = meetAttach.call(this, { mode: 'open' }); meetRoots.push(root); return root; };
    const leave = meet.document.getElementById('leave'); leave.remove();
    meet.eval(read('theme.js')); meet.eval(read('meet-coach-open.js')); await settle();
    assert.deepEqual(plain(toBg.at(-1)), { type: 'meetUpcoming', code: 'tra-inin-gse', title: 'Sales and Communication Training' });
+   // Saying what the call is about: this page records the microphone Meet already has, and hands the recording over.
+   const dictate = action => new Promise(r => assert.equal(fromBg({ type: 'coachDictate', action }, {}, r), true));
+   assert.deepEqual(plain(await dictate('start')), { ok: true });
+   const spoken = await dictate('stop');
+   assert.equal(spoken.ok, true, JSON.stringify(spoken)); assert.equal(Buffer.from(spoken.data, 'base64').toString(), 'voice'); assert.match(spoken.mime, /audio\/webm/);
+   assert.equal(micStops, 1, 'the microphone is let go');
+   assert.deepEqual(plain(await dictate('stop')), { ok: true, data: '' });
+   await dictate('start'); assert.deepEqual(plain(await dictate('cancel')), { ok: true, data: '' }); assert.equal(micStops, 2, 'cancelled: nothing kept');
+   assert.equal(fromBg({ type: 'other' }, {}, () => {}), undefined, 'other messages are not answered here');
    const chip = meetRoots.at(-1).querySelector('button');
    assert.equal(chip.textContent, 'Call Coach: Training or presentationChange'); assert.match(chip.getAttribute('aria-label'), /Open the side panel to change the kind of call/);
    clicks({ isTrusted: false, target: meet.document.getElementById('mic') }); assert.equal(toBg.filter(m => m.type === 'meetCoachSide').length, 0, 'only a real click');
@@ -680,10 +765,12 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   {
    const side = new JSDOM(read('coach.html'), { runScripts: 'outside-only' }).window;
    const sideSent = []; let check = null;
-   const next = { code: 'tra-inin-gse', title: 'Sales and Communication Training', type: 'Training or presentation', source: 'title', types: ['Any call', 'Training or presentation'], items: [{ stage: 'Open', text: 'What you should know after it' }, { stage: 'Learn', text: 'A real example' }] };
-   side.chrome = { runtime: { sendMessage: async m => { sideSent.push(m); return m.type === 'coachPick' ? { ok: true, next: { ...next, type: m.name, source: 'you', items: [{ stage: 'Open', text: 'Introduce yourself' }] } } : { ok: true, callId: null, next, last: null }; }, connect: () => ({ onDisconnect: { addListener() {} } }) }, windows: { getCurrent: async () => ({ id: 42 }) } };
+   const next = { code: 'tra-inin-gse', title: 'Sales and Communication Training', type: 'Training or presentation', source: 'title', types: ['Any call', 'Training or presentation'], generic: 'Any call', purpose: 'Learn how she sells', items: [{ stage: 'Open', text: 'What you should know after it' }, { stage: 'Learn', text: 'A real example' }] };
+   const reply = m => (m.type === 'coachPick' ? { ok: true, next: { ...next, type: m.name, source: 'you', items: [{ stage: 'Open', text: 'Agree on the goal of the call' }] } } : m.type === 'coachPurpose' ? { ok: true }
+    : m.type === 'coachDictate' ? (m.action === 'stop' ? { ok: true, text: 'y cómo cierra' } : { ok: true }) : { ok: true, callId: null, next, last: null });
+   side.chrome = { runtime: { sendMessage: async m => { sideSent.push(m); return reply(m); }, connect: () => ({ onDisconnect: { addListener() {} } }) }, windows: { getCurrent: async () => ({ id: 42 }) } };
    side.SuperChromeMeetCoach = { start: async () => {}, stop: () => {} };
-   side.setInterval = f => { check = f; return 1; };
+   side.setInterval = f => { check ??= f; return 1; };
    side.eval(read('coach.js')); await settle(); await check(); await settle();
    const d = side.document;
    assert.equal(sideSent.at(-1).windowId, 42, 'it asks for the call in its own window');
@@ -691,9 +778,24 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    assert.equal(d.getElementById('next-title').textContent, 'Sales and Communication Training'); assert.equal(d.getElementById('next-type').value, 'Training or presentation');
    assert.equal(d.getElementById('next-source').textContent, 'From the title of the meeting.');
    assert.deepEqual([...d.querySelectorAll('#next-items h2')].map(h => h.textContent), ['Open', 'Learn']);
+   assert.equal(d.querySelector('#next-type option').textContent, 'Any call (no playbook)');
    d.getElementById('next-type').value = 'Any call'; d.getElementById('next-type').dispatchEvent(new side.Event('change')); await settle();
    assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachPick', code: 'tra-inin-gse', name: 'Any call', windowId: 42 });
-   assert.equal(d.getElementById('next-source').textContent, 'You picked it.'); assert.equal(d.querySelector('#next-items li').textContent, 'Introduce yourself');
+   assert.match(d.getElementById('next-source').textContent, /^Without one, the checklist is only the goal and the next steps/); assert.equal(d.querySelector('#next-items li').textContent, 'Agree on the goal of the call');
+   // What the call is about: what was saved shows; you write more, it is saved; or you say it.
+   const box = d.getElementById('next-purpose');
+   assert.equal(box.value, 'Learn how she sells');
+   box.value = 'Learn how she sells to banks'; box.dispatchEvent(new side.Event('change')); await settle();
+   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachPurpose', code: 'tra-inin-gse', text: 'Learn how she sells to banks' }); assert.equal(d.getElementById('next-saved').textContent, 'Saved');
+   const sayIt = d.getElementById('next-say');
+   sayIt.click(); await settle();
+   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachDictate', action: 'start', windowId: 42 });
+   assert.ok(sayIt.hasAttribute('data-recording')); assert.match(sayIt.textContent, /^Stop 0:0\d$/); assert.match(d.getElementById('next-say-status').textContent, /Listening/);
+   sayIt.click(); await settle();
+   assert.ok(sideSent.some(m => m.type === 'coachDictate' && m.action === 'stop'));
+   assert.equal(box.value, 'Learn how she sells to banks y cómo cierra', 'what you said is added to what you wrote');
+   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachPurpose', code: 'tra-inin-gse', text: 'Learn how she sells to banks y cómo cierra' });
+   assert.equal(sayIt.hasAttribute('data-recording'), false); assert.equal(sayIt.textContent, 'Say it');
   }
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');

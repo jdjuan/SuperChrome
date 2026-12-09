@@ -6,7 +6,8 @@
  //  - what each person promised to do, and by when (follow-ups),
  //  - which playbook fits, while the call still has none,
  //  - whether there is ONE thing worth showing now: a question to ask, something to clarify, mention or confirm.
- // Most of the time there is nothing to show, and nothing is shown.
+ // Most of the time there is nothing to show, and nothing is shown. What the user said the call is about (its purpose)
+ // and how they answered earlier suggestions in this call go with every check.
  const MODEL = 'anthropic/claude-haiku-5.5';
  const MIN_WORDS = 60, NEW_WORDS = 25, MIN_CONFIDENCE = 0.7, MAX_TRANSCRIPT = 60000;
  // Pacing: nothing while people are still saying hello, and a pause after each suggestion unless the new one can't wait.
@@ -16,6 +17,11 @@
  const SYSTEM = `You quietly coach the user during a live video call. Every minute you get the transcript so far.
 Speaker names can be imperfect: "Other speaker" is anyone but the user. The user is marked "(the user)".
 The transcript is about a minute behind the conversation.
+
+The user may say in their own words what the call is about ("What the user says this call is about"). That is the
+purpose of the call, and it matters more than any playbook. A call on the general playbook (no specific one) has
+only two checklist items, the goal at the start and the next steps at the end: there your questions are what helps
+most, the ones that get the user what they came for.
 
 You answer with four things.
 
@@ -52,9 +58,9 @@ none was given. "what" is always in English, at most 8 words. At most 6. None me
 
 Suggest in this order of priority, only when it applies right now:
 a. The other person asks whether the user has questions, or the user says they have none: suggest the one question
-   most worth asking now. Either an open checklist item, or a sharp question about what was just explained: why it
-   is done that way, a real case, how it applies to the user's work, what goes wrong in practice. Never a question
-   about dates, documents or the call itself.
+   most worth asking now. Either an open checklist item, a question that gets the user what this call is for, or a
+   sharp question about what was just explained: why it is done that way, a real case, how it applies to the user's
+   work, what goes wrong in practice. Never a question about dates, documents or the call itself.
 b. Someone needs another person's approval or decision: ask who decides, what they need to see, and by when.
 c. A follow-up without a date, made in the last two minutes, that the user needs to move forward: a decision, an
    answer, access, a price, a proposal they are waiting for. If someone else promised ("I need to ask my boss",
@@ -84,6 +90,10 @@ item or a work question: that talk is what such a moment is for. Wait until the 
 of the call, or people start to say goodbye.
 Checklist items the user marked as not needed are off the table: never suggest them, or a question close to them.
 Not every call needs a next meeting: suggest agreeing on one only when something concrete came up to follow up on.
+
+Earlier suggestions carry the user's answer when they gave one. "good, but not for this call": the question was
+fine, but it did not fit what this call is about: keep the next ones closer to the call's purpose. "not useful":
+nothing like it again. "used it" and "good": more like those.
 
 Rules for the suggestion: specific to this conversation, about what is being said now (not something already
 answered or that the other person is answering), never an earlier suggestion again, not even in other words,
@@ -119,11 +129,15 @@ Reply with JSON only, no other text:
   return { total, ready: total >= MIN_WORDS && total - (call.suggestWords || 0) >= NEW_WORDS };
  }
 
+ // How the user answered a suggestion during the call, as the model reads it.
+ const answered = s => [s.used === true && 'used it', s.rating === 'good' && 'good', s.rating === 'misfit' && 'good, but not for this call', s.rating === 'bad' && 'not useful'].filter(Boolean).join(', ') || (s.used === false ? 'dismissed' : '');
+
  // options: { playbooks: text of every playbook, names: their names, wantType: the call has no playbook yet,
- //            lessons: what the user's ratings of earlier suggestions taught, talk: the playbook's talk share [low, high] }
+ //            generic: the name of the general playbook, lessons: what the user's ratings of earlier suggestions taught,
+ //            talk: the playbook's talk share [low, high] }
  function request(call, T, options = {}, now = Date.now()) {
-  const coach = call.coach || {}, items = coach.items || [];
-  const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}`).join('\n') || '(none)';
+  const coach = call.coach || {}, items = coach.items || [], purpose = String(coach.purpose || '').trim();
+  const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}` + (answered(s) ? ` (the user: ${answered(s)})` : '')).join('\n') || '(none)';
   const open = items.filter(i => !i.done && !i.skipped).map(i => `- ${i.id} [${i.stage}] ${i.text}`).join('\n') || '(none)';
   const skipped = items.filter(i => i.skipped).map(i => `- [${i.stage}] ${i.text}`).join('\n');
   const done = items.filter(i => i.done).map(i => `- [${i.stage}] ${i.text}`).join('\n') || '(none)';
@@ -139,7 +153,9 @@ Reply with JSON only, no other text:
    `The user: ${T.selfOf(call) || 'unknown name'}`,
    `Time into the call: ${T.clock(elapsed)}` + (planned ? `. Planned length: ${coach.plannedMin} minutes (${elapsed >= planned ? 'over time' : Math.ceil((planned - elapsed) / 60000) + ' minutes left'}).` : ''),
    ...(talkLine ? [talkLine] : []),
-   `This call's playbook: ${coach.type || 'none yet'}` + (options.wantType ? ` (choose "call_type" from: ${(options.names || []).join(' | ') || 'none'})` : ' (chosen; answer "call_type" with the same name)'),
+   `This call's playbook: ${coach.type || 'none yet'}` + (options.generic && norm(coach.type) === norm(options.generic) ? ', the general one (no specific playbook)' : '') +
+    (options.wantType ? ` (choose "call_type" from: ${(options.names || []).join(' | ') || 'none'})` : ' (chosen; answer "call_type" with the same name)'),
+   ...(purpose ? [`What the user says this call is about (their own words; the purpose of the call):\n${purpose}`] : []),
    `Checklist, still open (answer "covered" with these ids):\n${open}`,
    `Checklist, already done:\n${done}`,
    ...(skipped ? [`Checklist, not needed in this call (the user said so: never tick or suggest these):\n${skipped}`] : []),
