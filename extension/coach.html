@@ -15,6 +15,19 @@ p{margin:0;color:var(--muted)}
 button{align-self:flex-start;font:inherit;font-size:12px;font-weight:700;padding:7px 12px;border-radius:9px;border:1px solid var(--accent);background:var(--accent);color:var(--ink);cursor:pointer}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .note{margin-top:6px;padding:10px 12px;border-radius:10px;background:var(--wash);color:var(--text);font-size:12px}
+#next{display:flex;flex-direction:column;gap:10px;padding:18px 16px}
+#next header{display:flex;align-items:center;gap:8px}
+#next svg{width:20px;height:20px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.eyebrow{font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#next-title{font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+label{font-size:12px;font-weight:700}
+select{width:100%;padding:8px 30px 8px 10px;border:1px solid var(--line);border-radius:10px;font:inherit;font-weight:650;color:var(--text);background-color:var(--wash);cursor:pointer;appearance:none;
+ background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#next-source{font-size:12px}
+#next-items h2{margin:12px 0 4px;font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+#next-items ul{margin:0;padding:0 0 0 18px}
+#next-items li{margin:2px 0}
 [hidden]{display:none!important}
 </style></head>
 <body>
@@ -24,6 +37,15 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 <p id="empty-text">Join a Google Meet call with "Record my Meet calls" on. The checklist for that kind of call, what to ask and the follow-ups show here, and stay here while you present another tab.</p>
 <button id="last" type="button" hidden>Open the last call</button>
 <p class="note">People who see a tab you share do not see this panel. If you share your whole window or your screen, they do.</p>
+</main>
+<main id="next" hidden>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z"/></svg><h1>Call Coach</h1></header>
+<div><div class="eyebrow">Before you join</div><strong id="next-title"></strong></div>
+<label for="next-type">Kind of call</label>
+<select id="next-type"></select>
+<p id="next-source"></p>
+<div id="next-items" aria-label="What this kind of call covers"></div>
+<p class="note">The checklist starts when you join. You can still change the kind of call during it.</p>
 </main>
 <script src="theme.js"></script><script src="meet-coach.js"></script><script src="coach.js"></script>
 </body></html>

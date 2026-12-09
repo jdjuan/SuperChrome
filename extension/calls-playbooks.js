@@ -5,6 +5,7 @@
  //   Use when: a new lead asks about my service.
  //   Title hints: sales, discovery          (words in the meeting's title that pick this playbook at once)
  //   Usual length: 45                        (minutes)
+ //   Talk share: 25-50                       (how much of the talking should be yours, in percent: Call Coach nudges outside it)
  //   - [Open] Introduce yourself             (checklist items; the word in brackets is the stage of the call)
  //   - [Close] Next step with a date
  //   Anything else is notes and facts the AI may use.
@@ -14,6 +15,7 @@
  const GENERIC = 'Any call';
  const BUILTIN = `## Playbook: Any call
 Use when: no other playbook matches the call.
+Talk share: 15-70
 - [Open] Introduce yourself if you haven't met
 - [Open] Say what this call is for and agree on it
 - [Open] Check how much time they have
@@ -26,6 +28,7 @@ Use when: no other playbook matches the call.
 Use when: someone who is not a client yet asks about what you sell.
 Title hints: sales, discovery, demo, intro call
 Usual length: 45
+Talk share: 25-50
 - [Open] Introduce yourself
 - [Open] Say the plan for the call and check their time
 - [Open] Ask how they found you
@@ -46,6 +49,7 @@ Never invent prices or promises.
 Use when: a first conversation with someone at work: onboarding, welcome meeting, coffee chat.
 Title hints: onboarding, onbording, welcome, coffee chat, meet and greet, intro with
 Usual length: 30
+Talk share: 30-60
 - [Open] Introduce yourself in 30 seconds
 - [Open] Say what you would like from this call
 - [Know them] Their role and what they work on now
@@ -63,6 +67,7 @@ A first chat with a colleague may end without a next meeting: do not push for on
 Use when: the user is interviewed for a job: recruiter, hiring manager, technical or culture interview.
 Title hints: interview, entrevista
 Usual length: 45
+Talk share: 35-70
 - [Open] Check how much time they have
 - [During] The team and what success looks like in 6 months
 - [During] How the role is measured
@@ -72,6 +77,24 @@ Usual length: 45
 - [Close] The process and who decides
 - [Close] Next step with a date
 Suggest a concrete example from the user's work when a question invites one (only from what the user said earlier in the call; never invent experience).
+
+## Playbook: Training or presentation
+Use when: someone teaches, trains or presents something to the user: a training, workshop, walkthrough, demo of a tool or process.
+Title hints: training, workshop, walkthrough, presentation, class, course, capacitacion, taller
+Usual length: 60
+Talk share: 0-40
+- [Open] What you should know or be able to do after it
+- [Learn] A real example of the main point
+- [Learn] How it applies to your work
+- [Learn] What people get wrong most often
+- [Close] Where to find the slides or material
+- [Close] Who to ask when questions come up later
+- [Close] What you are expected to do next
+The other person talks most of the time, and that is fine. The title says what the session is about: never suggest
+asking what the call is for. Each time they pause or ask "any questions?", and every few minutes of explaining,
+suggest one sharp question about what was just explained: why it is done that way, a real case, how it applies to
+the user's work, what goes wrong in practice, what the user should do differently. Never ask when slides or
+documents will be sent.
 `;
 
  const norm = text => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -81,7 +104,7 @@ Suggest a concrete example from the user's work when a question invites one (onl
   let current = null;
   for (const raw of String(markdown || '').split(/\r?\n/)) {
    const head = raw.match(/^##\s*Playbook:\s*(.+?)\s*$/i);
-   if (head) { current = { name: head[1].slice(0, 80), useWhen: '', hints: [], minutes: 0, items: [], notes: [] }; out.push(current); continue; }
+   if (head) { current = { name: head[1].slice(0, 80), useWhen: '', hints: [], minutes: 0, talk: null, items: [], notes: [] }; out.push(current); continue; }
    if (/^##\s/.test(raw)) { current = null; continue; } // another section (Lessons) ends the playbook
    if (!current) continue;
    const line = raw.trim();
@@ -90,6 +113,7 @@ Suggest a concrete example from the user's work when a question invites one (onl
    let m;
    if ((m = line.match(/^Title hints?:\s*(.*)$/i))) { current.hints = m[1].split(',').map(norm).filter(Boolean); continue; }
    if ((m = line.match(/^Usual length:\s*(\d+)/i))) { current.minutes = Math.min(600, Number(m[1])); continue; }
+   if ((m = line.match(/^Talk share:\s*(\d{1,3})\s*%?\s*[-–]\s*(\d{1,3})/i))) { const lo = Math.min(100, Number(m[1])), hi = Math.min(100, Number(m[2])); if (lo <= hi) current.talk = [lo, hi]; continue; }
    if (/^Checklist:\s*$/i.test(line)) continue;
    if (!current.useWhen && (m = line.match(/^Use when:\s*(.*)$/i))) current.useWhen = m[1];
    current.notes.push(raw);
@@ -101,7 +125,7 @@ Suggest a concrete example from the user's work when a question invites one (onl
  function library(...texts) {
   const byName = new Map();
   for (const type of [BUILTIN, ...texts].flatMap(parse)) {
-   const key = norm(type.name), before = byName.get(key), empty = !type.items.length && !type.hints.length && !type.notes.some(line => line.trim());
+   const key = norm(type.name), before = byName.get(key), empty = !type.items.length && !type.hints.length && !type.talk && !type.notes.some(line => line.trim());
    byName.set(key, before && empty ? { ...before, name: type.name } : type);
   }
   return [...byName.values()];
@@ -119,7 +143,10 @@ Suggest a concrete example from the user's work when a question invites one (onl
   return out.join('\n').trim().slice(0, 6000);
  }
  const find = (types, name) => types.find(t => norm(t.name) === norm(name)) || null;
- const generic = types => find(types, GENERIC) || types[0] || { name: GENERIC, useWhen: '', hints: [], minutes: 0, items: [], notes: [] };
+ const generic = types => find(types, GENERIC) || types[0] || { name: GENERIC, useWhen: '', hints: [], minutes: 0, talk: null, items: [], notes: [] };
+ // Your share of the talking that fits a kind of call, in percent; a playbook without "Talk share:" gets a wide one.
+ const TALK = [20, 65];
+ const talkRange = type => type?.talk || TALK;
 
  // The playbook a meeting title points to: the longest hint found in it wins; on a tie, the user's own playbook.
  function guess(types, title) {
@@ -161,6 +188,7 @@ Stop asking when you have enough, and ask again only where an answer was unclear
 Use when: <who is on the call and what it is about, one or two lines>
 Title hints: <words from the meeting title that identify this kind of call, separated by commas>
 Usual length: <minutes, a number>
+Talk share: <how much of the talking should be mine, in percent, like 25-50 for a sales call or 0-40 when I am being trained>
 - [Open] <something to do at the start>
 - [Discover] <something to find out>
 - [Close] <how to end>
@@ -183,5 +211,5 @@ ${example}
 ${String(current).trim() ? `\nThese are the playbooks I already have. Keep what is good, improve them with what you learn from me, and give me back the complete set:\n\n${String(current).trim()}\n` : ''}`;
  }
 
- globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, parse, library, lessons, find, generic, guess, checklist, forModel, prompt, norm };
+ globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, TALK, talkRange, parse, library, lessons, find, generic, guess, checklist, forModel, prompt, norm };
 })();

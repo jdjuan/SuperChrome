@@ -23,7 +23,8 @@ You answer with four things.
 came up by itself). Only items listed as open. The order does not matter: tick an item whenever it happens, early
 or late. Be strict: a topic merely touched is not covered, and neither is a name or a subject that only came up in
 passing (the other person asking "have you met Ana yet?" does not cover "who else you should meet": the user has to
-ask it, or get the answer). An item about the end of the call (a recap, promises with dates, the next step) is
+ask it, or get the answer). An item about saying what the call is for is covered from the start when the call
+title already says it ("Sales and Communication Training", "Onboarding with Ana"). An item about the end of the call (a recap, promises with dates, the next step) is
 covered only once people are wrapping up; "Every promise has an owner and a date" then only if no follow-up is
 left without a date.
 
@@ -50,23 +51,29 @@ none was given. "what" is always in English, at most 8 words. At most 6. None me
 - confirm: something to agree on before the call ends (next step, date, price, who does what).
 
 Suggest in this order of priority, only when it applies right now:
-a. A follow-up without a date, made in the last two minutes, that matters for what the user wants from this call.
-   If someone else promised ("I'll send it", "I need to ask my boss", "we'll let you know"), suggest asking when.
-   If the user promised, suggest saying when. Once per promise; never for small things, and never for something
-   that is happening now or later in this same call.
+a. The other person asks whether the user has questions, or the user says they have none: suggest the one question
+   most worth asking now. Either an open checklist item, or a sharp question about what was just explained: why it
+   is done that way, a real case, how it applies to the user's work, what goes wrong in practice. Never a question
+   about dates, documents or the call itself.
 b. Someone needs another person's approval or decision: ask who decides, what they need to see, and by when.
-c. The other person asks whether the user has questions, or the user says they have none, while checklist items
-   are open: suggest the most valuable open one as a question.
+c. A follow-up without a date, made in the last two minutes, that the user needs to move forward: a decision, an
+   answer, access, a price, a proposal they are waiting for. If someone else promised ("I need to ask my boss",
+   "we'll let you know"), suggest asking when. If the user promised, suggest saying when. Once per promise. Never
+   for sharing a document, slides, a recording, an example or an invite, never for small things, and never for
+   something that is happening now or later in this same call.
 d. A question the user asked that was never answered, if it still matters.
 e. Checklist timing. Items of the first stage belong in the first 3 minutes: if the user has not introduced
-   themselves to someone they have not met, has not said what the call is for, or has not checked how much time
-   there is, suggest the first one missing. If the user is explaining or presenting while items about understanding
-   the other person are open, suggest the most important one. When the call is wrapping up, or little planned time
-   is left while people still talk about the purpose of the call, suggest the open closing items, once: next step
-   with a date first.
-f. Anything else clearly useful at this moment: an objection the playbook answers, a vague date or number.
+   themselves to someone they have not met, or has not checked how much time there is, suggest the first one
+   missing. Never suggest asking what the call is for when its title already says it. If the user is explaining or
+   presenting while items about understanding the other person are open, suggest the most important one. When the
+   call is wrapping up, or little planned time is left while people still talk about the purpose of the call,
+   suggest the open closing items, once: next step with a date first.
+f. The other person has been explaining for several minutes while the user mostly listens (see "Talk time"):
+   suggest one sharp question about what they are explaining, as in a, so the user has it ready for the next pause.
+   In a training, a presentation or an onboarding this is what helps most: one good question every few minutes.
+g. Anything else clearly useful at this moment: an objection the playbook answers, a vague date or number.
 
-Set "urgent" to true only for a or b, or when people are saying goodbye with a next step that matters still open.
+Set "urgent" to true only for a, b or c, or when people are saying goodbye with a next step that matters still open.
 The planned length is a guide, not a deadline: a call that runs over its time is not ending, and the clock alone
 never makes a suggestion urgent or worth repeating. Only what people say tells you a call is ending.
 One reminder per open point: after you suggested setting a date for something, do not suggest it again, except one
@@ -82,7 +89,7 @@ Rules for the suggestion: specific to this conversation, about what is being sai
 answered or that the other person is answering), never an earlier suggestion again, not even in other words,
 unless the call is ending and it is still open. Use the playbook's facts; never invent facts, prices or promises.
 No small talk, no generic advice. When nothing fits, "suggest" is false: that is the most common answer after
-the first minutes.
+the first minutes, except while the other person explains at length (f).
 
 Write "text" (what the user may say or ask) in the language the people in the call speak; a call in Spanish gets
 Spanish. At most 14 words, addressed to the user, starting with a verb. "why" is a short private note for the
@@ -113,7 +120,7 @@ Reply with JSON only, no other text:
  }
 
  // options: { playbooks: text of every playbook, names: their names, wantType: the call has no playbook yet,
- //            lessons: what the user's ratings of earlier suggestions taught }
+ //            lessons: what the user's ratings of earlier suggestions taught, talk: the playbook's talk share [low, high] }
  function request(call, T, options = {}, now = Date.now()) {
   const coach = call.coach || {}, items = coach.items || [];
   const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}`).join('\n') || '(none)';
@@ -122,11 +129,16 @@ Reply with JSON only, no other text:
   const done = items.filter(i => i.done).map(i => `- [${i.stage}] ${i.text}`).join('\n') || '(none)';
   const promised = (coach.followups || []).map(f => `- ${f.mine ? 'me' : f.who}: ${f.what} (${f.when || 'no date yet'})`).join('\n') || '(none)';
   const elapsed = now - call.startedAt, planned = (coach.plannedMin || 0) * 60000;
+  // How much the user talks: so a long explanation by the other person invites a question (f).
+  const talk = T.talk?.(call), range = options.talk || [20, 65];
+  const talkLine = talk?.share != null ? `Talk time: the user ${talk.share}% of the call, ${talk.recentShare ?? talk.share}% of the last ${Math.min(10, Math.ceil(talk.last / 60))} minutes` +
+   (talk.run >= 60 ? `; the user has been talking for ${Math.round(talk.run / 60)} minutes without a break` : '') + `. For this kind of call ${range[0]}-${range[1]}% fits.` : '';
   const user = [
    `Call title: ${T.titleOf(call)}`,
    `Other people in the call: ${T.peopleOf(call).join(', ') || 'unknown'}`,
    `The user: ${T.selfOf(call) || 'unknown name'}`,
    `Time into the call: ${T.clock(elapsed)}` + (planned ? `. Planned length: ${coach.plannedMin} minutes (${elapsed >= planned ? 'over time' : Math.ceil((planned - elapsed) / 60000) + ' minutes left'}).` : ''),
+   ...(talkLine ? [talkLine] : []),
    `This call's playbook: ${coach.type || 'none yet'}` + (options.wantType ? ` (choose "call_type" from: ${(options.names || []).join(' | ') || 'none'})` : ' (chosen; answer "call_type" with the same name)'),
    `Checklist, still open (answer "covered" with these ids):\n${open}`,
    `Checklist, already done:\n${done}`,
@@ -148,6 +160,22 @@ Reply with JSON only, no other text:
   if (!last) return true;
   if (!urgent) return t - last.t >= PAUSE_MS;
   return t - last.t >= URGENT_PAUSE_MS && all.filter(s => s.urgent && t - s.t < URGENT_WINDOW_MS).length < 2;
+ }
+
+ // Talk time, like a coach's glance at the clock: you have talked 2 minutes without a break, or your share of the
+ // last 10 minutes is outside what fits this kind of call (its playbook's "Talk share"). Never in the first 5 minutes
+ // or on too little talk to judge. "key" names the moment, so the panel shows each nudge once.
+ const RUN_S = 120, TALK_FROM_S = 300, TALK_MIN_S = 240, TALK_MARGIN = 5;
+ function talkCue(talk, range = [20, 65]) {
+  if (!talk || talk.last < TALK_FROM_S) return null;
+  const [low, high] = range, minutes = Math.min(10, Math.ceil(talk.last / 60)), bucket = Math.floor(talk.last / 600);
+  if (talk.run >= RUN_S && high < 100) return { kind: 'talk', key: 'run:' + talk.runStart, text: `You have talked for ${Math.floor(talk.run / 60)} minutes without a break`, why: 'Pause and ask what they think.' };
+  const share = talk.recentShare;
+  if (share == null || talk.recentYou + talk.recentOthers < TALK_MIN_S) return null;
+  // A margin of 5 points: 29% against a floor of 30% is not worth a nudge.
+  if (share > high + TALK_MARGIN) return { kind: 'talk', key: 'much:' + bucket, text: `You talked ${share}% of the last ${minutes} minutes`, why: `In this kind of call aim for ${high}% or less. Ask a question and listen.` };
+  if (low > 0 && share < low - TALK_MARGIN) return { kind: 'talk', key: 'little:' + bucket, text: `You talked ${share}% of the last ${minutes} minutes`, why: `In this kind of call aim for ${low}% or more. Ask a question or say what you think.` };
+  return null;
  }
 
  const NOTHING = { show: null, urgent: false, type: null, covered: [], followups: null };
@@ -173,5 +201,5 @@ Reply with JSON only, no other text:
   return { show, urgent: !!show && data.urgent === true, type, covered, followups };
  }
 
- globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, transcriptOf, due, request, parse, paced, KINDS };
+ globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, transcriptOf, due, request, parse, paced, talkCue, KINDS };
 })();

@@ -78,10 +78,15 @@
 
  // Call Coach after the call: the kind of call, what the checklist covered and who promised what.
  function coachSummary(call) {
-  const coach = call.coach || {}, items = coach.items || [], followups = coach.followups || [];
-  if (!items.length && !followups.length) return null;
+  const coach = call.coach || {}, items = coach.items || [], followups = coach.followups || [], talk = T.talk(call);
+  if (!items.length && !followups.length && talk?.share == null) return null;
   const done = items.filter(i => i.done).length, counted = items.filter(i => !i.skipped).length;
   const box = el('section', { className: 'coach' }, el('h3', {}, 'Call Coach', items.length ? el('span', { className: 'badge', textContent: coach.type }) : null, items.length ? el('span', { className: 'coach-count', textContent: `${done} of ${counted} covered` }) : null));
+  // Talk time, like the meter during the call: your share, your longest stretch without a break, your questions.
+  if (talk?.share != null) {
+   const asked = T.questions(call);
+   box.append(el('p', { className: 'coach-talk', textContent: [`You talked ${talk.share}% of the call`, talk.longest >= 30 ? `longest stretch ${T.clock(talk.longest * 1000)}` : '', `${asked} ${asked === 1 ? 'question' : 'questions'} asked`].filter(Boolean).join(' · ') }));
+  }
   if (items.length) {
    const stages = el('div', { className: 'coach-stages' });
    for (const stage of new Set(items.map(i => i.stage))) {

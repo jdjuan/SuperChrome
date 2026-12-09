@@ -7,9 +7,12 @@
  // with their dates. Every suggestion can be rated (used it, good, not useful); the ratings stay with the call.
  // The same panel runs in two places: on the Meet page (meet-recorder.js starts and stops it) and in Chrome's
  // side panel (coach.js), which stays in view while you present another tab and is not part of a shared tab.
- // While the side panel is open the one on the Meet page hides. The background sends the state after every change.
- const LENGTHS = [0, 15, 30, 45, 60, 90], CUE_MS = 3 * 60 * 1000;
- const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm', time: 'Time' };
+ // While the side panel is open the one on the Meet page hides; when Call Coach is set to live in the side panel
+ // (the default), the one on the Meet page is only a small bar that opens it. The background sends the state after
+ // every change. Talk time: how much of the talking is yours, against what fits this kind of call, with a nudge
+ // when you talk long without a break or too much or too little (at most one every 10 minutes).
+ const LENGTHS = [0, 15, 30, 45, 60, 90], CUE_MS = 3 * 60 * 1000, TALK_CUE_MS = 2 * 60 * 1000, TALK_GAP_MS = 10 * 60 * 1000;
+ const KIND = { ask: 'Ask', clarify: 'Clarify', mention: 'Mention', confirm: 'Confirm', time: 'Time', talk: 'Talk time' };
  const SOURCE = { default: 'Detecting the kind of call', title: 'From the title', remembered: 'Same as last time', ai: 'Picked by AI', you: '' };
  const ICON = {
   logo: 'M9 12.5l2.2 2.2L15.5 10M12 21a9 9 0 100-18 9 9 0 000 18z',
@@ -43,10 +46,20 @@
   .panel[data-collapsed] button.fold svg{transform:rotate(180deg)}
   svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .cue{margin:0 10px 10px;padding:10px 10px 10px 12px;border-radius:12px;background:var(--wash);border-left:3px solid var(--sc-accent,#294cc7)}
-  .cue[data-kind=time]{background:var(--warnwash);border-left-color:var(--warn)}
+  .cue[data-kind=time],.cue[data-kind=talk]{background:var(--warnwash);border-left-color:var(--warn)}
   .cue header{display:flex;align-items:center;gap:4px;margin-bottom:2px}
   .cue .kind{margin-right:auto;font-size:10.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--sc-accent,#294cc7)}
-  .cue[data-kind=time] .kind{color:var(--warn)}
+  .cue[data-kind=time] .kind,.cue[data-kind=talk] .kind{color:var(--warn)}
+  .panel[data-compact] .head{cursor:pointer}
+  .panel[data-compact] button.fold{display:none}
+  .talk{display:flex;align-items:center;gap:8px;margin:0 2px 8px;font-size:11px;font-weight:700;color:var(--sc-muted,#526078);font-variant-numeric:tabular-nums}
+  .talk .label{text-transform:uppercase;letter-spacing:.07em;font-size:10.5px;font-weight:800;white-space:nowrap}
+  .talk .meter{position:relative;flex:1;height:6px;border-radius:3px;background:var(--line)}
+  .talk .fit{position:absolute;top:-2px;bottom:-2px;border:1.5px solid var(--sc-muted,#526078);border-radius:4px;opacity:.55}
+  .talk .you{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ok)}
+  .talk[data-off] .you{background:var(--warn)}
+  .talk[data-off] .value{color:var(--warn)}
+  .talk .value{white-space:nowrap}
   .cue .text{font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
   .cue .why{margin:4px 0 0;font-size:11.5px;color:var(--sc-muted,#526078)}
   .rate{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
@@ -108,7 +121,16 @@
  let host = null, root = null, els = null, callId = '', startedAt = 0, state = null, timer = 0, side = false;
  let ui = { collapsed: false, x: null, y: null };
  const manual = new Map(); // stage name: open or closed by hand
- let hiddenCue = -1, timeCue = null, timeWarned = false, known = new Set();
+ let hiddenCue = -1, timeCue = null, timeWarned = false, known = new Set(), dragged = false;
+ let talkCue = null, talkSeen = new Set(), talkAt = -Infinity;
+ // Call Coach lives in the side panel: on the Meet page only the small bar shows.
+ const compact = () => !side && state?.place === 'side';
+ // What the suggestion box shows: AI's suggestion first, then a time reminder, then a talk time nudge.
+ function current() {
+  if (!state) return null;
+  const live = state.cues && state.cue && state.cue.i !== hiddenCue && elapsed() - state.cue.t < CUE_MS ? state.cue : null;
+  return live || timeCue || talkCue;
+ }
 
  function send(message) {
   return new Promise(resolve => {
@@ -137,8 +159,7 @@
   // Header: drag it to move the panel.
   const head = el('div', 'head'), tally = el('span', 'tally'), time = el('button', 'time'), toSide = el('button', 'icon'), fold = el('button', 'icon fold');
   toSide.append(svg('side')); fold.append(svg('fold'));
-  toSide.title = side ? 'Close the side panel and show Call Coach on the Meet call again' : 'Move to the side panel: it stays in view while you present another tab, and people who see a tab you share do not see it';
-  toSide.setAttribute('aria-label', side ? 'Move Call Coach back onto the Meet call' : 'Move Call Coach to the side panel');
+  // Its label depends on where Call Coach lives: set in render().
   fold.hidden = side;
   fold.setAttribute('aria-label', 'Collapse or expand Call Coach'); fold.title = 'Collapse or expand';
   head.append(svg('logo', 'logo'), el('strong', '', 'Call Coach'), tally, el('i', 'dot'), time, toSide, fold);
@@ -159,16 +180,21 @@
   type.append(select, source);
   const progress = el('div', 'progress'), bar = el('div', 'bar'), count = el('span', 'count');
   bar.setAttribute('role', 'progressbar'); progress.append(bar, count);
+  // Talk time: your share of the talking; the outlined part is what fits this kind of call.
+  const talk = el('div', 'talk'), meter = el('div', 'meter'), fit = el('i', 'fit'), you = el('i', 'you'), talkValue = el('span', 'value');
+  meter.append(fit, you); talk.append(el('span', 'label', 'Talk time'), meter, talkValue);
   const stages = el('div', 'stages'), follow = el('section', 'follow'), followList = el('ul');
   follow.append(el('h3', '', 'Follow-ups'), followList);
-  body.append(type, progress, stages, follow);
+  body.append(type, progress, talk, stages, follow);
   panel.append(head, cue, body);
   shadow.append(style, panel);
   (document.body || document.documentElement).append(host);
-  els = { panel, head, tally, time, toSide, fold, cue, cueKind, cueText, cueWhy, rate, body, type, select, source, progress, bar, count, stages, follow, followList };
+  els = { panel, head, tally, time, toSide, fold, cue, cueKind, cueText, cueWhy, rate, body, type, select, source, progress, bar, count, talk, fit, you, talkValue, stages, follow, followList };
 
   fold.addEventListener('click', () => { ui.collapsed = !ui.collapsed; save(); render(); });
   toSide.addEventListener('click', () => (side ? close() : send({ type: 'meetCoachSide' }))); // a side panel closes like a window
+  // On the call, when Call Coach lives in the side panel: the small bar opens it with a click anywhere on it.
+  head.addEventListener('click', event => { if (!side && compact() && !dragged && !event.target.closest('button')) send({ type: 'meetCoachSide' }); dragged = false; });
   time.addEventListener('click', () => {
    const next = LENGTHS[(LENGTHS.indexOf(state?.plannedMin || 0) + 1) % LENGTHS.length];
    timeWarned = false; timeCue = null;
@@ -184,8 +210,11 @@
  }
 
  // A suggestion is answered once: used, rated good or not useful, or dismissed. The answer is kept with the call.
+ // A reminder of the time or of the talk time only goes away.
  function answer(given) {
-  if (timeCue) { timeCue = null; render(); return; }
+  const showing = current();
+  if (showing?.kind === 'time') { timeCue = null; render(); return; }
+  if (showing?.kind === 'talk') { talkCue = null; render(); return; }
   const cue = state?.cue;
   if (!cue) return;
   hiddenCue = cue.i; state.cue = null;
@@ -201,7 +230,7 @@
    from = { dx: event.clientX - box.left, dy: event.clientY - box.top };
    handle.setPointerCapture(event.pointerId);
   });
-  handle.addEventListener('pointermove', event => { if (from) { ui.x = event.clientX - from.dx; ui.y = event.clientY - from.dy; place(); } });
+  handle.addEventListener('pointermove', event => { if (from) { dragged = true; ui.x = event.clientX - from.dx; ui.y = event.clientY - from.dy; place(); } });
   const end = () => { if (from) { from = null; save(); } };
   handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
  }
@@ -243,13 +272,17 @@
    const last = items.length ? items.at(-1).stage : '', open = items.filter(i => !i.done && !i.skipped && i.stage === last).map(i => i.text);
    timeCue = { kind: 'time', text: `${left} minutes left`, why: open.length ? 'Still open: ' + open.slice(0, 3).join(' · ') : 'Wrap up with a clear next step.' };
   }
-  const live = state.cues && state.cue && state.cue.i !== hiddenCue && ms - state.cue.t < CUE_MS ? state.cue : null, cue = live || timeCue;
+  // Talk time: a new nudge shows when nothing else does, once, and at most one every 10 minutes.
+  const nudge = state.talk?.cue;
+  if (nudge && !talkSeen.has(nudge.key) && !talkCue && ms - talkAt >= TALK_GAP_MS && !(state.cues && state.cue && state.cue.i !== hiddenCue && ms - state.cue.t < CUE_MS) && !timeCue) { talkSeen.add(nudge.key); talkCue = { ...nudge, at: ms }; talkAt = ms; }
+  if (talkCue && ms - talkCue.at > TALK_CUE_MS) talkCue = null;
+  const cue = current();
   els.cue.hidden = !cue; els.panel.toggleAttribute('data-cue', !!cue);
   if (cue && els.cueText.textContent !== cue.text) {
    els.cue.dataset.kind = cue.kind;
    els.cueKind.textContent = KIND[cue.kind] || 'Suggestion';
    els.cueText.textContent = cue.text; els.cueWhy.textContent = cue.why || ''; els.cueWhy.hidden = !cue.why;
-   els.rate.hidden = cue.kind === 'time';
+   els.rate.hidden = cue.kind === 'time' || cue.kind === 'talk';
   }
  }
 
@@ -259,7 +292,11 @@
   const items = state.checklist ? state.items || [] : [], counted = items.filter(i => !i.skipped), done = counted.filter(i => i.done).length;
   // While the side panel is open, the panel on the Meet page steps aside.
   if (!side) host.style.display = state.side ? 'none' : '';
-  els.panel.toggleAttribute('data-collapsed', !side && !!ui.collapsed);
+  els.panel.toggleAttribute('data-compact', compact());
+  els.panel.toggleAttribute('data-collapsed', !side && (compact() || !!ui.collapsed));
+  els.toSide.title = side ? (state.place === 'side' ? 'Close the side panel. Call Coach stays as a small bar on the call.' : 'Close the side panel and show Call Coach on the Meet call again')
+   : 'Open in the side panel: it stays in view while you present another tab, and people who see a tab you share do not see it';
+  els.toSide.setAttribute('aria-label', side ? (state.place === 'side' ? 'Close the side panel' : 'Move Call Coach back onto the Meet call') : 'Open Call Coach in the side panel');
   els.tally.textContent = counted.length ? `${done}/${counted.length}` : '';
   tick();
 
@@ -277,6 +314,17 @@
   els.bar.replaceChildren(...stageNames.filter(name => counted.some(i => i.stage === name)).map(name => { const mine = counted.filter(i => i.stage === name), group = el('span'); group.style.flexGrow = String(mine.length); group.append(...mine.map(i => { const seg = el('i'); seg.toggleAttribute('data-done', i.done); return seg; })); return group; }));
   els.bar.setAttribute('aria-valuemin', '0'); els.bar.setAttribute('aria-valuemax', String(counted.length)); els.bar.setAttribute('aria-valuenow', String(done));
   els.count.textContent = counted.length ? `${done} of ${counted.length}` : '';
+
+  // Talk time, once anyone else has been heard for a minute.
+  const talk = state.talk, range = talk?.range || [20, 65];
+  els.talk.hidden = !talk || talk.share == null;
+  if (talk && talk.share != null) {
+   const recent = talk.recentShare ?? talk.share, off = recent < range[0] || recent > range[1];
+   els.you.style.width = talk.share + '%'; els.fit.style.left = range[0] + '%'; els.fit.style.width = Math.max(1, range[1] - range[0]) + '%';
+   els.talk.toggleAttribute('data-off', off);
+   els.talkValue.textContent = `You ${talk.share}%`;
+   els.talk.title = `You talked ${talk.share}% of the call and ${recent}% of the last ${Math.min(10, Math.ceil(talk.last / 60))} minutes. In this kind of call ${range[0]}–${range[1]}% fits (the outlined part).` + (talk.longest >= 60 ? ` Your longest stretch without a break: ${clock(talk.longest * 1000)}.` : '');
+  }
 
   // Checklist. Every stage stays open, so what was covered stays in view (a click on a stage's name folds it by hand).
   // The first open item of the first unfinished stage is what comes next.
@@ -334,6 +382,7 @@
   async start(call) {
    this.stop();
    callId = call.callId; startedAt = call.startedAt; state = null; hiddenCue = -1; timeCue = null; timeWarned = false; known = new Set(); manual.clear();
+   talkCue = null; talkSeen = new Set(); talkAt = -Infinity;
    let reply = null, saved = {};
    side = !!call.side;
    try { [reply, saved] = await Promise.all([send({ type: side ? 'coachGet' : 'meetCoachGet', callId }), chrome.storage.local.get({ meetCoachUi: null })]); } catch { /* reloaded */ }

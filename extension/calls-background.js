@@ -240,10 +240,13 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  });
  // What the Meet tab draws: the playbook, its checklist, the promises heard so far and the suggestion on show.
  async function coachState(call, types) {
-  const { meetSuggest, meetChecklist } = await chrome.storage.local.get({ meetSuggest: true, meetChecklist: true });
+  const { meetSuggest, meetChecklist, meetTalk, meetCoachPlace } = await chrome.storage.local.get({ meetSuggest: true, meetChecklist: true, meetTalk: true, meetCoachPlace: 'side' });
   const coach = call.coach || coachFor(P.generic(types), 'default'), all = call.suggestions || [], last = all.length - 1;
+  // Talk time: your share so far and lately, and a nudge when it is outside what fits this kind of call.
+  const range = P.talkRange(P.find(types, coach.type)), stats = meetTalk !== false ? T.talk(call) : null;
   return {
    cues: meetSuggest !== false, checklist: meetChecklist !== false, type: coach.type, source: coach.source, types: types.map(t => t.name),
+   place: meetCoachPlace === 'page' ? 'page' : 'side', talk: meetTalk !== false ? { ...(stats || {}), range, cue: G.talkCue(stats, range) } : null,
    plannedMin: coach.plannedMin || 0, items: coach.items || [], followups: coach.followups || [], side: await sideShowsFor(call),
    cue: meetSuggest !== false && last >= 0 && all[last].used == null && all[last].rating == null ? { i: last, ...all[last] } : null
   };
@@ -273,7 +276,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    try {
     const response = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
      method: 'POST', headers: { authorization: 'Bearer ' + aiKeys.gateway, 'content-type': 'application/json' },
-     body: JSON.stringify(G.request(call, T, { playbooks: P.forModel(types), names: types.map(t => t.name), wantType, lessons }))
+     body: JSON.stringify(G.request(call, T, { playbooks: P.forModel(types), names: types.map(t => t.name), wantType, lessons, talk: P.talkRange(P.find(types, seen)) }))
     });
     if (!response.ok) return; // a missed check is fine; the next one comes in a minute
     answer = (await response.json())?.choices?.[0]?.message?.content;
@@ -374,9 +377,44 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    return true;
   });
   if (stored && final && track === 'part') process(callId);
+  // Every 30 seconds of the call: the panel on the Meet page gets the new talk time.
+  if (stored && track === 'part') S.get('calls', callId).then(call => pushCoach(call)).catch(() => {});
+ }
+
+ // ---- before the call: the Meet tab waiting to join, and the playbook you pick for it in the side panel ---------
+ const PICK_MS = 12 * 60 * 60 * 1000, UPCOMING_MS = 15 * 1000;
+ const upcoming = new Map(); // Meet tab id: { code, title, windowId, at }, sent every few seconds while it waits to join
+ async function planned(types, code, title) {
+  const { meetPicked = {}, meetTypes = {} } = await chrome.storage.local.get({ meetPicked: {}, meetTypes: {} });
+  const pick = code && meetPicked[code] && Date.now() - meetPicked[code].at < PICK_MS ? P.find(types, meetPicked[code].name) : null;
+  return { picked: pick, remembered: code && meetTypes[code] ? P.find(types, meetTypes[code]) : null, hinted: P.guess(types, title) };
+ }
+ async function nextCall(windowId) {
+  const waiting = [...upcoming.values()].filter(u => Date.now() - u.at < UPCOMING_MS && (windowId == null || u.windowId == null || u.windowId === windowId)).sort((a, b) => b.at - a.at)[0];
+  if (!waiting) return null;
+  const types = await playbooks(), { picked, remembered, hinted } = await planned(types, waiting.code, waiting.title), type = picked || remembered || hinted || P.generic(types);
+  return { code: waiting.code, title: waiting.title || 'Google Meet call', type: type.name, source: picked ? 'you' : remembered ? 'remembered' : hinted ? 'title' : 'default', types: types.map(t => t.name), items: type.items.map(i => ({ stage: i.stage, text: i.text })) };
  }
 
  const handlers = {
+  // A Meet tab that waits to join a call (Meet's "Ready to join?" screen). It hears back the playbook the call will start with.
+  async meetUpcoming(message, sender) {
+   const code = String(message.code || ''), tabId = sender.tab?.id;
+   if (tabId == null) return { ok: false };
+   if (!code || message.gone) { upcoming.delete(tabId); return { ok: true }; }
+   upcoming.set(tabId, { code, title: String(message.title || '').slice(0, 200), windowId: sender.tab.windowId ?? null, at: Date.now() });
+   const next = await nextCall(sender.tab.windowId ?? null);
+   return { ok: true, type: next?.type || '', source: next?.source || '' };
+  },
+  // The playbook you pick before joining: the call starts with it, and the same meeting link starts with it next time.
+  async coachPick(message) {
+   const types = await playbooks(), type = P.find(types, message.name), code = String(message.code || '');
+   if (!type || !code) return { ok: false };
+   const { meetPicked = {}, meetTypes = {} } = await chrome.storage.local.get({ meetPicked: {}, meetTypes: {} });
+   for (const [key, value] of Object.entries(meetPicked)) if (Date.now() - (value?.at || 0) > PICK_MS) delete meetPicked[key];
+   await chrome.storage.local.set({ meetPicked: { ...meetPicked, [code]: { name: type.name, at: Date.now() } }, meetTypes: Object.fromEntries(Object.entries({ ...meetTypes, [code]: type.name }).slice(-200)) });
+   return { ok: true, next: await nextCall(message.windowId ?? null) };
+  },
   async meetStart(message, sender) {
    const { meetRecord, meetSkipped = {}, aiKeys = {}, meetSelfName = '', meetTypes = {} } = await chrome.storage.local.get({ meetRecord: false, meetSkipped: {}, aiKeys: {}, meetSelfName: '', meetTypes: {} });
    if (!meetRecord || !aiKeys.gateway) return { ok: false };
@@ -394,9 +432,10 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true };
    }
    sweep().catch(() => {});
-   // Call Coach starts with a playbook: the one you picked for this meeting link before, the one its title points to, or "Any call".
-   const types = await playbooks(), remembered = code && meetTypes[code] ? P.find(types, meetTypes[code]) : null, hinted = P.guess(types, message.title);
-   const coach = coachFor(remembered || hinted || P.generic(types), remembered ? 'remembered' : hinted ? 'title' : 'default');
+   // Call Coach starts with a playbook: the one you picked before joining, the one you picked for this meeting link
+   // before, the one its title points to, or "Any call".
+   const types = await playbooks(), { picked, remembered, hinted } = await planned(types, code, message.title);
+   const coach = coachFor(picked || remembered || hinted || P.generic(types), picked ? 'you' : remembered ? 'remembered' : hinted ? 'title' : 'default');
    const call = { id: crypto.randomUUID(), title: String(message.title || '').slice(0, 200), code, tabId: sender.tab?.id, startedAt: Date.now(), status: 'recording', micSeconds: [], coach, playbook: coach.type, ...(meetSelfName && { selfName: String(meetSelfName) }) };
    await S.put('calls', call);
    announce(call);
@@ -419,9 +458,9 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   // Opening the side panel needs your click: this runs straight from the click on the panel's button.
   async meetCoachSide(message, sender) { await chrome.sidePanel.open({ windowId: sender.tab.windowId }); return { ok: true }; },
   // The side panel (an extension page) asks which call is on, and does what the panel on the Meet page does.
-  async coachLive() {
+  async coachLive(message) {
    const calls = await S.listCalls(), live = calls.find(c => c.status === 'recording'), last = calls.find(c => c.status !== 'recording');
-   if (!live) return { ok: true, callId: null, last: last ? { id: last.id, title: T.titleOf(last), status: last.status } : null };
+   if (!live) return { ok: true, callId: null, next: await nextCall(message?.windowId ?? null), last: last ? { id: last.id, title: T.titleOf(last), status: last.status } : null };
    return { ok: true, callId: live.id, startedAt: live.startedAt, title: T.titleOf(live), state: await coachState(live, await playbooks()) };
   },
   async coachGet(message) { return handlers.meetCoachGet(message); },
@@ -468,6 +507,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   return true;
  });
  chrome.tabs.onRemoved.addListener(async tabId => {
+  upcoming.delete(tabId);
   for (const call of await S.listCalls()) if (call.status === 'recording' && call.tabId === tabId) await end(call.id);
  });
  chrome.notifications?.onClicked.addListener(id => {

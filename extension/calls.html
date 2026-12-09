@@ -100,6 +100,7 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:650;font-size:13px}
 .rate button:hover{background:var(--surface)}.rate button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink)}
 .rate input{flex:1;min-width:140px;font-size:12px;padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:var(--control)}.rate input::placeholder{color:var(--muted);opacity:1}
 .coach{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.coach-talk{margin:-2px 0 8px;font-size:12.5px;color:var(--muted)}
 .coach h3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 8px;font-size:13px}.coach h3 .badge{margin:0}.coach-count{margin-left:auto;font-size:12px;font-weight:650;color:var(--muted)}
 .coach h4{margin:8px 0 3px;font-size:12px;font-weight:700;color:var(--subtle)}
 .coach ul{list-style:none;margin:0;padding:0}.coach-stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 18px}.coach-stages h4{margin-top:4px}
@@ -201,7 +202,7 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 <div class="card">
 <details id="file-box" hidden><summary>From your SuperChrome folder</summary><p class="small" style="margin-top:8px">Read from <code>private/call-playbooks.md</code> in SuperChrome's folder, which stays on this computer. Edit that file to change these.</p><pre id="file"></pre></details>
 <details><summary>Built-in playbooks</summary><p class="small" style="margin-top:8px">They work for anyone. A playbook of yours with the same name replaces the built-in one; "Any call" is used when nothing else fits.</p><pre id="builtin"></pre></details>
-<details><summary>Write one by hand</summary><p class="small" style="margin-top:8px;max-width:70ch">Start with <code>## Playbook: name</code>. Then, each on its own line: <code>Use when:</code> the kind of call, <code>Title hints:</code> words in the meeting's title that pick it at once (separated by commas), <code>Usual length:</code> in minutes, and the checklist as <code>- [Stage] what to cover</code>. The word in brackets is the part of the call: Open, Discover, Close or your own. Anything else is notes and facts the AI may use. A section <code>## Lessons</code> applies to every call: what you taught Call Coach by rating its suggestions.</p></details>
+<details><summary>Write one by hand</summary><p class="small" style="margin-top:8px;max-width:70ch">Start with <code>## Playbook: name</code>. Then, each on its own line: <code>Use when:</code> the kind of call, <code>Title hints:</code> words in the meeting's title that pick it at once (separated by commas), <code>Usual length:</code> in minutes, <code>Talk share:</code> how much of the talking should be yours, like 25-50, and the checklist as <code>- [Stage] what to cover</code>. The word in brackets is the part of the call: Open, Discover, Close or your own. Anything else is notes and facts the AI may use. A section <code>## Lessons</code> applies to every call: what you taught Call Coach by rating its suggestions.</p></details>
 </div>
 </div>
 </section>
@@ -218,7 +219,9 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 <h3>Call Coach</h3>
 <div class="opt"><label for="meet-checklist">Call checklist</label><input id="meet-checklist" type="checkbox" disabled><p>A panel on the call with what this kind of call should cover. AI ticks each item when the conversation gets there, or you tick it.</p></div>
 <div class="opt"><label for="meet-suggest">Suggestions during calls</label><input id="meet-suggest" type="checkbox" disabled><p>One hint at a time, only when it is worth it: a question to ask, a promise without a date. Rate them so they get better. Both together cost about $0.08 per hour.</p></div>
-<div class="opt"><strong>Side panel</strong><button id="open-side" class="action" type="button">Open side panel</button><p>Keeps Call Coach in view while you present another tab. People who see a tab you share do not see it; they do if you share your whole window or screen.</p></div>
+<div class="opt"><label for="meet-talk">Talk time</label><input id="meet-talk" type="checkbox" disabled><p>How much of the talking is yours, against what fits that kind of call. A nudge when you talk two minutes without a break, or too much or too little in the last ten minutes.</p></div>
+<div class="opt"><label for="meet-place">Where Call Coach shows</label><select id="meet-place" class="field" disabled><option value="side">Chrome's side panel</option><option value="page">On the Meet call</option></select><p>The side panel opens with your first click on the call, usually Join now, and stays in view while you present another tab. People who see a tab you share do not see it; they do if you share your whole window or screen. Before you join, pick the kind of call there.</p></div>
+<div class="opt"><strong>Side panel</strong><button id="open-side" class="action" type="button">Open side panel</button><p>Opens it now, in this window.</p></div>
 </div>
 <div class="card">
 <h3>AI Gateway key</h3>

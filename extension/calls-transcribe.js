@@ -150,10 +150,50 @@
  // What Call Coach kept: the kind of call, what the checklist covered, who promised what, and the suggestions shown.
  function coachText(call) {
   const coach = call.coach || {}, all = coach.items || [], items = all.filter(i => !i.skipped), missed = items.filter(i => !i.done).map(i => i.text), skipped = all.filter(i => i.skipped).map(i => i.text), lines = [];
+  const spoke = talk(call);
+  if (spoke?.share != null) lines.push(`Talk time: you ${spoke.share}% of the call, longest stretch ${clock(spoke.longest * 1000)}, ${questions(call)} questions asked.`);
   if (all.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : '') + (skipped.length ? ' Not needed in this call: ' + skipped.join('; ') + '.' : ''));
   if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
   if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${answerOf(s) ? ` (${answerOf(s)})` : ''}${s.note ? ': ' + s.note : ''}`));
   return lines.join('\n');
+ }
+
+
+ // Who talked how much: the seconds your microphone heard you or Meet showed your tile talking, against the
+ // seconds Meet showed anyone else talking. Measured up to the last second heard. "recent" is the last windowS
+ // seconds. A stretch is you talking without a break: pauses up to 4 s keep it going, and so does a short
+ // "mm-hmm" from someone else; 3 s of someone else talking ends it. null until anyone has talked.
+ const ICON_NAME = /^(devices|computer|smartphone|videocam|mic|keep|[a-z0-9]+(_[a-z0-9]+)+)$/;
+ function talk(call, windowS = 600) {
+  const self = call.selfName || '', you = new Set((call.micSeconds || []).filter(Number.isInteger)), others = new Set();
+  for (const [name, secs] of Object.entries(call.speech || {})) {
+   if (ICON_NAME.test(name) || NOT_A_NAME.test(name)) continue;
+   for (const s of secs || []) if (Number.isInteger(s)) (self && name === self ? you : others).add(s);
+  }
+  let last = -1;
+  for (const s of you) if (s > last) last = s;
+  for (const s of others) if (s > last) last = s;
+  if (last < 0) return null;
+  const from = last - windowS, inWindow = set => { let n = 0; for (const s of set) if (s > from) n++; return n; };
+  let start = null, lastYou = -1e9, theirs = 0, longest = 0;
+  for (let s = 0; s <= last; s++) {
+   const mine = you.has(s), them = others.has(s);
+   if (mine && !them) { if (start == null || s - lastYou > 4) start = s; lastYou = s; theirs = 0; longest = Math.max(longest, lastYou - start + 1); }
+   else if (them && !mine && ++theirs >= 3) start = null;
+  }
+  // No share while nobody else was seen talking for a minute (a call alone, or one Meet showed no tiles for).
+  const share = (a, b) => (others.size >= 60 && a + b >= 30 ? Math.round((100 * a) / (a + b)) : null);
+  const recentYou = inWindow(you), recentOthers = inWindow(others);
+  return {
+   last, you: you.size, others: others.size, share: share(you.size, others.size),
+   recentYou, recentOthers, recentShare: share(recentYou, recentOthers),
+   run: start != null && last - lastYou <= 4 ? lastYou - start + 1 : 0, runStart: start, longest, quiet: lastYou < 0 ? last + 1 : last - lastYou
+  };
+ }
+ // How many questions you asked, from your lines in the transcript.
+ function questions(call) {
+  const self = selfOf(call);
+  return (call.turns || []).filter(turn => turn.speaker === call.you || (self && nameOf(call, turn.speaker) === self)).reduce((n, turn) => n + (String(turn.text).match(/\?/g) || []).length, 0);
  }
 
  function toText(call) {
@@ -167,5 +207,5 @@
   return head + (coach ? '\n\n' + coach : '') + '\n\n' + body.join('\n\n') + '\n';
  }
 
- globalThis.SuperChromeCallText = { linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
+ globalThis.SuperChromeCallText = { talk, questions, linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
 })();
