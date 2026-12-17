@@ -1,7 +1,7 @@
 (() => {
  if (globalThis.__superChromeMeetRecorder) return;
  globalThis.__superChromeMeetRecorder = true;
- // Records Google Meet calls when "Record my Meet calls" is on. Your microphone and the audio Meet plays
+ // Records Google Meet and Zoom (web) calls when "Record my Meet calls" is on. Your microphone and the audio Meet plays
  // from everyone else are mixed into one recording, sent to SuperChrome's background in 30-second pieces:
  //  - "part" restarts every minute, so the call is transcribed while it goes on (and Call Coach stays current);
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
@@ -14,39 +14,8 @@
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, shotsOn = true, call = null, skippedCode = '', ui = null, watchedCallId = '';
 
- const meetingCode = () => location.pathname.match(/^\/([a-z]{3,4}-[a-z]{4}-[a-z]{3,4})(?:$|[/?])/i)?.[1] || '';
- // The red hang-up button only exists while you are inside a call. jsname is stable across languages.
- const leaveButton = () => document.querySelector('[jsname="CQylAd"], button[aria-label*="leave call" i], button[aria-label*="salir de la llamada" i], button[aria-label*="abandonar la llamada" i], button[aria-label*="anruf verlassen" i]');
- const inCall = () => !!meetingCode() && !!leaveButton();
- const micMuted = () => document.querySelector('button[data-is-muted][aria-label*="micr" i], button[data-is-muted][aria-label*="mikro" i]')?.getAttribute('data-is-muted') === 'true';
- // Each participant tile shows the person's name and a sound indicator that animates while they talk
- // (class gjg47c while silent). Only trusted once that silent state has been seen, so a Meet redesign
- // can never mark everyone as talking all the time; names then fall back to "Speaker 1", "Speaker 2"…
- const SILENT = 'gjg47c';
- // A tile's icons are text too ("devices", "mic_off"), in the same kind of element as the name: skip them.
- const ICON_TEXT = /^(devices|computer|smartphone|videocam|mic|keep|[a-z0-9]+(_[a-z0-9]+)+)$/;
- function tileName(tile) {
-  for (const span of tile.querySelectorAll('span.notranslate')) {
-   const text = span.textContent.replace(/\s*\([^)]*\)\s*$/, '').trim().slice(0, 60);
-   if (text && !ICON_TEXT.test(text) && !span.closest('i, .google-symbols, .material-icons, .google-material-icons')) return text;
-  }
-  return '';
- }
- function talking(state) {
-  const names = new Set();
-  for (const tile of document.querySelectorAll('[data-participant-id]')) {
-   // "Ana Pérez (Presentation)" is Ana's shared screen.
-   const wave = tile.querySelector('[jsname="QgSmzd"]'), name = tileName(tile);
-   if (name) state.people.add(name);
-   // Only your own tile has "Backgrounds and effects" and "Reframe"; their icon names are the same in every language.
-   if (name && [...tile.querySelectorAll('i')].some(i => /^(visual_effects|frame_person)$/.test(i.textContent.trim()))) state.selfName = name;
-   if (!wave || !name) continue;
-   if (wave.classList.contains(SILENT)) state.sawSilent = true;
-   else names.add(name);
-  }
-  return state.sawSilent ? names : new Set();
- }
- const title = () => document.title.replace(/^\s*(google\s+)?meet\s*[-–—:]\s*/i, '').trim() || meetingCode();
+ const site = globalThis.SuperChromeCallSite; // call-site.js: Google Meet or Zoom
+ const meetingCode = site.code, inCall = site.inCall, micMuted = site.micMuted, talking = site.talking, title = site.title;
  const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
  function send(message) {
@@ -115,7 +84,7 @@
   return {
    recording(resumed) { label.textContent = resumed ? 'Recording again (same transcript)' : 'Recording'; label.title = ''; pill.hidden = !!call?.barHidden; card.hidden = true; },
    // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
-   micOnly() { label.textContent = 'Recording only your microphone'; label.title = "SuperChrome can't hear the other people in this call. Reload the Meet tab to fix it."; pill.hidden = false; if (call) call.barHidden = false; },
+   micOnly() { label.textContent = 'Recording only your microphone'; label.title = `SuperChrome can't hear the other people in this call. Reload the ${site.name} tab to fix it.`; pill.hidden = false; if (call) call.barHidden = false; },
    tick(ms) { time.textContent = clock(ms); },
    theme: retheme,
    showPill() { if (call) { call.barHidden = false; pill.hidden = false; } },
@@ -128,7 +97,7 @@
      cardText.textContent = p.etaMs > 4000 ? `About ${Math.max(1, Math.round(p.etaMs / 1000 / 10) * 10)} seconds left. You can close this tab; SuperChrome keeps going.` : 'Almost done…';
      bar.hidden = false; fill.style.width = (p.percent || 5) + '%'; view.hidden = true;
     } else if (p.status === 'ready') {
-     cardTitle.textContent = 'Transcript ready'; cardText.textContent = p.title || 'Google Meet call';
+     cardTitle.textContent = 'Transcript ready'; cardText.textContent = p.title || `${site.name} call`;
      bar.hidden = true; view.hidden = false;
     } else if (p.status === 'error') {
      cardTitle.textContent = 'Transcript needs attention'; cardText.textContent = p.error || 'Part of the call could not be transcribed.';
@@ -165,7 +134,7 @@
 
  async function start() {
   const code = meetingCode();
-  const reply = await send({ type: 'meetStart', title: title(), code });
+  const reply = await send({ type: 'meetStart', title: title(), code, site: site.id });
   if (reply?.skipped) { skippedCode = code; return; }
   if (!reply?.ok || !inCall() || call) return;
   const offsetMs = Number(reply.offsetMs) || 0;
@@ -219,8 +188,7 @@
   globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt }); // the Call Coach panel
  }
 
- // Someone else is in the call: Meet shows more than one participant tile.
- const othersPresent = () => document.querySelectorAll('[data-participant-id]').length > 1;
+ const othersPresent = site.othersPresent;
 
  // The other people's audio, from the hidden <audio> elements meet-audio-tap.js keeps in the page.
  // What Meet plays to your speakers ("output") is exactly what you hear, so once there is one it is the only
@@ -252,10 +220,15 @@
    .filter(v => v.videoWidth && v.readyState >= 2 && !v.paused)
    .map(v => { const r = v.getBoundingClientRect(); return { v, area: r.width * r.height }; })
    .sort((a, b) => b.area - a.area)[0]?.v;
-  if (!video) return; // everyone's camera is off and nothing is shared
-  const scale = Math.min(1, SHOT_WIDTH / video.videoWidth), canvas = document.createElement('canvas');
-  canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
-  try { canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height); } catch { return; }
+  // Zoom draws its videos and shared screens on canvases instead.
+  const source = video || [...document.querySelectorAll('canvas')]
+   .filter(c => c.width >= 320 && c.height >= 180 && c.getBoundingClientRect().width > 200)
+   .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  if (!source) return; // everyone's camera is off and nothing is shared
+  const width = source.videoWidth || source.width, height = source.videoHeight || source.height;
+  const scale = Math.min(1, SHOT_WIDTH / width), canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+  try { canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height); } catch { return; }
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
   if (blob && call) await send({ type: 'meetShot', callId: call.id, t: Date.now() - call.startedAt, data: await base64(blob) });
  }

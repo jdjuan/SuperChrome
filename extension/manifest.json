@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.45.1",
+  "version": "3.46.0",
   "minimum_chrome_version": "119",
-  "description": "Video downloads, Instagram and Facebook video stats, Google Meet call transcripts, popup protection, and remembered click-to-hide elements.",
+  "description": "Video downloads, Instagram and Facebook video stats, Google Meet and Zoom call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
     "storage",
     "webNavigation",
@@ -155,20 +155,25 @@
     },
     {
       "matches": [
-        "https://meet.google.com/*"
+        "https://meet.google.com/*",
+        "https://*.zoom.us/wc/*"
       ],
       "js": [
         "meet-audio-tap.js"
       ],
+      "all_frames": true,
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
       "matches": [
-        "https://meet.google.com/*"
+        "https://meet.google.com/*",
+        "https://*.zoom.us/wc/*"
       ],
+      "all_frames": true,
       "js": [
         "theme.js",
+        "call-site.js",
         "meet-coach.js",
         "meet-coach-open.js",
         "meet-recorder.js"

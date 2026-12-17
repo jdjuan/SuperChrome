@@ -41,7 +41,7 @@
    nowTrack.hidden = true;
    nowMeta.textContent = 'Recording · ' + clock(Date.now() - live.startedAt);
    let bar = null;
-   try { if (activeTab?.id != null && /^https:\/\/meet\.google\.com\//.test(activeTab.url || '')) bar = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetStatus' }); } catch { /* not the Meet tab */ }
+   try { if (activeTab?.id != null && /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.us)\//.test(activeTab.url || '')) bar = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetStatus' }); } catch { /* not the Meet tab */ }
    showBar.hidden = !(bar?.recording && bar.hidden);
   } else {
    showBar.hidden = true; nowTrack.hidden = false;
@@ -50,7 +50,7 @@
   }
  }
  showBar.addEventListener('click', async () => {
-  try { await chrome.tabs.sendMessage(activeTab.id, { type: 'meetShowBar' }); showBar.hidden = true; } catch { say('Open the Meet tab first.'); }
+  try { await chrome.tabs.sendMessage(activeTab.id, { type: 'meetShowBar' }); showBar.hidden = true; } catch { say('Open the Meet or Zoom tab first.'); }
  });
 
  const PILL = { recording: ['Recording', 'rec'], transcribing: ['Transcribing', ''], error: ['Needs attention', 'error'] };

@@ -733,7 +733,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    const meetRoots = [], meetAttach = meet.Element.prototype.attachShadow;
    meet.Element.prototype.attachShadow = function () { const root = meetAttach.call(this, { mode: 'open' }); meetRoots.push(root); return root; };
    const leave = meet.document.getElementById('leave'); leave.remove();
-   meet.eval(read('theme.js')); meet.eval(read('meet-coach-open.js')); await settle();
+   meet.eval(read('theme.js')); meet.eval(read('call-site.js')); meet.eval(read('meet-coach-open.js')); await settle();
    assert.deepEqual(plain(toBg.at(-1)), { type: 'meetUpcoming', code: 'tra-inin-gse', title: 'Sales and Communication Training' });
    // Saying what the call is about: this page records the microphone Meet already has, and hands the recording over.
    const dictate = action => new Promise(r => assert.equal(fromBg({ type: 'coachDictate', action }, {}, r), true));
@@ -757,7 +757,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    let otherClicks = null; const otherSent = [];
    other.document.addEventListener = (type, f) => { if (type === 'click') otherClicks = f; };
    other.chrome = { runtime: { sendMessage: (m, cb) => { otherSent.push(m); cb({ ok: true }); } }, storage: { local: { get: async d => ({ ...d, meetRecord: true, aiKeys: { gateway: 'k' }, meetCoachPlace: 'page' }) }, onChanged: { addListener() {} } } };
-   other.setInterval = () => 0; other.eval(read('meet-coach-open.js')); await settle();
+   other.setInterval = () => 0; other.eval(read('call-site.js')); other.eval(read('meet-coach-open.js')); await settle();
    otherClicks({ isTrusted: true, target: other.document.body });
    assert.deepEqual(otherSent, [], 'nothing opens, nothing waits');
   }

@@ -49,7 +49,7 @@
   function appFor(url) {
     const host = new URL(url).hostname;
     if (host === 'mail.google.com') return 'gmail';
-    if (host === 'meet.google.com') return 'meet';
+    if (host === 'meet.google.com' || /(^|\.)zoom\.us$/.test(host)) return 'meet';
     if (/(^|\.)(x\.com|twitter\.com)$/.test(host)) return 'x';
     if (host === 'youtu.be') return 'youtube';
     return host.match(/(?:^|\.)(instagram|youtube|linkedin|facebook|netflix)\.com$/)?.[1] || 'tools';

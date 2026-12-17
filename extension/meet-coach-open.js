@@ -9,10 +9,8 @@
  // Said out loud: this page records the microphone for it (Meet already has access to it here, so nothing new is
  // asked) and hands the recording to the background, which transcribes it.
  const TICK_MS = 4000;
- const meetingCode = () => location.pathname.match(/^\/([a-z]{3,4}-[a-z]{4}-[a-z]{3,4})(?:$|[/?])/i)?.[1] || '';
- // The red hang-up button only exists while you are inside a call (the same test as meet-recorder.js).
- const leaveButton = () => document.querySelector('[jsname="CQylAd"], button[aria-label*="leave call" i], button[aria-label*="salir de la llamada" i], button[aria-label*="abandonar la llamada" i], button[aria-label*="anruf verlassen" i]');
- const title = () => document.title.replace(/^\s*(google\s+)?meet\s*[-–—:]\s*/i, '').trim();
+ const site = globalThis.SuperChromeCallSite; // call-site.js: Google Meet or Zoom
+ const meetingCode = site.code, leaveButton = site.leaveButton, title = site.title;
  let on = false, joined = false, waiting = '', host = null, els = null;
  const opened = new Set(); // meetings whose side panel was opened on this page
 
@@ -108,7 +106,7 @@
    cancel();
    let stream;
    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-   catch { return { ok: false, error: 'Meet has no access to your microphone. Allow it for Meet, then try again.' }; }
+   catch { return { ok: false, error: `${site.name} has no access to your microphone. Allow it for ${site.name}, then try again.` }; }
    const type = globalThis.MediaRecorder?.isTypeSupported?.('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : '';
    const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined), chunks = [];
    recorder.addEventListener('dataavailable', event => { if (event.data?.size) chunks.push(event.data); });
