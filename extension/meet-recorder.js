@@ -144,6 +144,7 @@
   const mixLevel = ctx.createAnalyser(), micLevel = ctx.createAnalyser(), othersLevel = ctx.createAnalyser();
   mixLevel.fftSize = micLevel.fftSize = othersLevel.fftSize = 1024;
   const micGain = ctx.createGain(), others = ctx.createGain();
+  micGain.gain.value = micMuted() ? 0 : 1; // muted from the first moment, not only from the next check
   micGain.connect(mix); micGain.connect(micLevel); micGain.connect(mixLevel);
   others.connect(mix); others.connect(mixLevel); others.connect(othersLevel);
   let mic = null;
@@ -216,14 +217,11 @@
  // Meet's videos are live streams from the call, so they can be drawn even while the tab is in the background.
  async function screenshot() {
   if (!shotsOn || !call || call.ending) return;
-  const video = [...document.querySelectorAll('video')]
-   .filter(v => v.videoWidth && v.readyState >= 2 && !v.paused)
-   .map(v => { const r = v.getBoundingClientRect(); return { v, area: r.width * r.height }; })
-   .sort((a, b) => b.area - a.area)[0]?.v;
-  // Zoom draws its videos and shared screens on canvases instead.
-  const source = video || [...document.querySelectorAll('canvas')]
-   .filter(c => c.width >= 320 && c.height >= 180 && c.getBoundingClientRect().width > 200)
-   .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  // The biggest thing on screen wins. Zoom draws its videos and shared screens on canvases, so there they count too.
+  const onScreen = element => { const r = element.getBoundingClientRect(); return r.width * r.height; };
+  const videos = [...document.querySelectorAll('video')].filter(v => v.videoWidth && v.readyState >= 2 && !v.paused);
+  const canvases = site.id === 'zoom' ? [...document.querySelectorAll('canvas')].filter(c => c.width >= 320 && c.height >= 180) : [];
+  const source = [...videos, ...canvases].map(element => ({ element, area: onScreen(element) })).filter(c => c.area > 0).sort((a, b) => b.area - a.area)[0]?.element;
   if (!source) return; // everyone's camera is off and nothing is shared
   const width = source.videoWidth || source.width, height = source.videoHeight || source.height;
   const scale = Math.min(1, SHOT_WIDTH / width), canvas = document.createElement('canvas');

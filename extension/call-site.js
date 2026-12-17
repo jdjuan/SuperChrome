@@ -68,10 +68,13 @@
   leaveButton: zoomLeave,
   inCall: () => !!zoomCode() && !!zoomLeave(),
   // The microphone button says "unmute" while you are muted ("mute my microphone" while you are heard).
+  // Private by default: you only count as heard when Zoom's button clearly says it can mute you. No button,
+  // "Join Audio", or a label in a language not known here all count as muted, so nothing is recorded by mistake.
   micMuted() {
-   const button = document.querySelector('.join-audio-container__btn, button[aria-label*="mute my microphone" i], button[aria-label*="micrófono" i]');
-   const label = button?.getAttribute('aria-label') || '';
-   return /unmute|activar (el |mi )?micr/i.test(label);
+   const button = document.querySelector('.join-audio-container__btn, button[aria-label*="microphone" i], button[aria-label*="micrófono" i], button[aria-label*="audio" i]');
+   const label = (button?.getAttribute('aria-label') || button?.textContent || '').trim().toLowerCase();
+   if (!label || /unmute|join audio|unirse al audio|reactivar|^activar/.test(label)) return true;
+   return !/^(mute|silenciar|desactivar)\b/.test(label);
   },
   // Zoom marks the active speaker's tile; without that mark, speakers are named "Speaker 1", "Speaker 2"…
   talking(state) {

@@ -161,7 +161,6 @@
       "js": [
         "meet-audio-tap.js"
       ],
-      "all_frames": true,
       "run_at": "document_start",
       "world": "MAIN"
     },
@@ -170,7 +169,6 @@
         "https://meet.google.com/*",
         "https://*.zoom.us/wc/*"
       ],
-      "all_frames": true,
       "js": [
         "theme.js",
         "call-site.js",

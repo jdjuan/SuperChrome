@@ -22,8 +22,13 @@ assert.equal(site.title(), 'Weekly sync');
 const state = { people: new Set(), selfName: '', sawSilent: false };
 assert.deepEqual([...site.talking(state)], ['Ana Pérez']);
 assert.deepEqual([...state.people].sort(), ['Ana Pérez', 'Juan Herrera']);
-w.document.querySelector('.join-audio-container__btn').setAttribute('aria-label', 'mute my microphone');
-assert.ok(!site.micMuted());
+const mic = w.document.querySelector('.join-audio-container__btn');
+for (const [label, muted] of [['mute my microphone', false], ['unmute my microphone', true], ['Join Audio', true], ['Silenciar', false], ['Desactivar mi micrófono', false], ['Activar mi micrófono', true], ['Reactivar audio', true], ['Stummschalten', true]]) {
+ mic.setAttribute('aria-label', label);
+ assert.equal(site.micMuted(), muted, label);
+}
+mic.remove();
+assert.ok(site.micMuted(), 'no microphone button counts as muted');
 
 // Before joining, other URL shapes, no leave button.
 w = load('https://us02web.zoom.us/wc/join/91234567890', '<title>Zoom Meeting</title>');
@@ -43,6 +48,8 @@ assert.equal(site.title(), 'Design review');
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../extension/manifest.json'), 'utf8'));
 const scripts = manifest.content_scripts.find(c => c.js.includes('meet-recorder.js'));
 assert.ok(scripts.matches.includes('https://*.zoom.us/wc/*'));
-assert.ok(scripts.js.indexOf('call-site.js') < scripts.js.indexOf('meet-coach-open.js') && scripts.js.indexOf('call-site.js') < scripts.js.indexOf('meet-recorder.js'));
+const at = name => scripts.js.indexOf(name);
+assert.ok(at('call-site.js') > -1 && at('call-site.js') < at('meet-coach.js') && at('call-site.js') < at('meet-coach-open.js') && at('call-site.js') < at('meet-recorder.js'));
+assert.ok(!scripts.all_frames, 'one recorder per tab: top frame only');
 assert.ok(manifest.content_scripts.some(c => c.js.includes('meet-audio-tap.js') && c.matches.includes('https://*.zoom.us/wc/*') && c.run_at === 'document_start'));
 console.log('PASS: call sites: Zoom web client code, in-call, mute, speakers, people and title; Meet unchanged; manifest loads call-site.js first on Meet and Zoom.');
