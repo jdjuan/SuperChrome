@@ -2,7 +2,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
 (() => {
  // Google Meet call recorder, background side. meet-recorder.js sends 30-second audio pieces of the
  // call (your microphone and everyone else mixed) in two recordings:
- //  - "part": restarts every minute. Each part is transcribed during the call, for Call Coach, progress and as a backup.
+ //  - "part": restarts every 30 seconds, or at once when you ask about the call. Each part is transcribed during the call, for Call Coach, progress and as a backup.
  //  - "full": one continuous recording per session. When the call ends it is transcribed in one request,
  //    which keeps the speakers consistent from start to end (diarization). That becomes the transcript.
  // Transcription: Vercel AI Gateway with ElevenLabs Scribe v2, called straight from this browser.
@@ -121,7 +121,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const { aiKeys, meetLanguage } = await settings();
    const key = aiKeys.gateway;
    let blocked = '';
-   // 1. 1-minute parts, during and after the call (each one also triggers a Call Coach check).
+   // 1. 30-second parts, during and after the call (each one also triggers a Call Coach check).
    for (const part of (await S.parts(callId)).filter(p => p.track === 'part')) {
     if (!part.done || part.status !== 'pending' || blocked) continue;
     if ((part.voicedMs || 0) < MIN_VOICE_MS) { await S.put('parts', { ...part, status: 'silent', lines: [] }); continue; }
@@ -321,7 +321,16 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  // Ask about this call: your question, answered from the transcript so far. It is kept with the call at once, in the
  // order asked (from the Meet page or the side panel), and its answer fills in when it comes: the panel shows the
  // last question asked, waiting or answered, until you close it.
- const ASKS_KEPT = 40, NO_ANSWER = 'No answer this time. Try again.';
+ const ASKS_KEPT = 40, NO_ANSWER = 'No answer this time. Try again.', CATCH_UP_MS = 15000;
+ // Waits, at most maxMs, until every finished live part is transcribed into the call.
+ async function caughtUp(callId, maxMs) {
+  const until = Date.now() + maxMs;
+  while (Date.now() < until) {
+   const waiting = (await S.parts(callId)).some(p => p.track === 'part' && p.done && p.status === 'pending');
+   if (!waiting && !running.has(callId)) return;
+   await Promise.race([process(callId), new Promise(resolve => setTimeout(resolve, Math.max(0, until - Date.now())))]);
+  }
+ }
  const askId = message => String(message.id || '').slice(0, 64) || crypto.randomUUID();
  async function coachAsk(message) {
   const question = String(message.question || '').replace(/\s+/g, ' ').trim().slice(0, G.MAX_QUESTION), id = askId(message);
@@ -331,6 +340,9 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   const types = await playbooks(), type = P.find(types, call.coach?.type);
   const asked = await updateCall(message.callId, c => ({ asks: [...(c.asks || []), { id, t: Date.now() - c.startedAt, q: question, pending: true }].slice(-ASKS_KEPT) }));
   if (asked) { call = asked; pushCoach(asked, types).catch(() => {}); }
+  // The part the Meet page just sent (what was said seconds ago) is transcribed before the answer.
+  await caughtUp(message.callId, CATCH_UP_MS);
+  call = (await S.get('calls', message.callId)) || call;
   if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
   let answer = '';
   try {

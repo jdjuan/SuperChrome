@@ -3,14 +3,17 @@
  globalThis.__superChromeMeetRecorder = true;
  // Records Google Meet and Zoom (web) calls when "Record my Meet calls" is on. Your microphone and the audio Meet plays
  // from everyone else are mixed into one recording, sent to SuperChrome's background in 30-second pieces:
- //  - "part" restarts every minute, so the call is transcribed while it goes on (and Call Coach stays current);
+ //  - "part" restarts every 30 seconds (and when you ask about the call), so the call is transcribed while it goes on (and Call Coach stays current);
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
  // Your microphone's activity is noted per second so the transcript knows which speaker is you,
  // and so is who Meet shows as talking, so the transcript can use everyone's real name.
  // With "Screenshots" on, a few pictures of the whole call as it shows on screen (the shared screen and everyone's
  // video, each where it sits) are taken: 2 minutes in, then every 15 minutes, at most 5 per call.
  const SHOT_FIRST_MS = 2 * 60 * 1000, SHOT_EVERY_MS = 15 * 60 * 1000, SHOT_MAX = 5, SHOT_WIDTH = 1600, SHOT_BACKGROUND = '#202124';
- const SLICE_MS = 30 * 1000, PART_MS = 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
+ // Live parts are 30 seconds, so the transcript is never far behind. Asking about the call sends the part so far at
+ // once (FLUSH_MIN_MS keeps tiny parts away): the answer then covers what was said seconds ago.
+ const FLUSH_MIN_MS = 3000;
+ const SLICE_MS = 30 * 1000, PART_MS = 30 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, shotsOn = true, call = null, skippedCode = '', ui = null, watchedCallId = '';
 
@@ -195,6 +198,7 @@
   attachRemoteAudio();
   call.part.start(Number(reply.seg) || 0, offsetMs);
   call.full.start(Number(reply.session) || 0, offsetMs);
+  call.partAt = Date.now();
   call.rotate = setInterval(rotate, PART_MS);
   // At most SHOT_MAX per call, counting what was taken before a reconnect.
   call.shots = Number(reply.shots) || 0;
@@ -272,10 +276,24 @@
  async function rotate() {
   const current = call;
   if (!current || current.ending) return;
-  const next = current.part.seg + 1, startMs = Date.now() - current.startedAt;
-  await current.part.stop();
-  if (!current.ending) current.part.start(next, startMs);
+  if (current.rotating) return current.rotating;
+  current.rotating = (async () => {
+   const next = current.part.seg + 1, startMs = Date.now() - current.startedAt;
+   await current.part.stop();
+   if (!current.ending) { current.part.start(next, startMs); current.partAt = Date.now(); }
+  })().finally(() => { current.rotating = null; });
+  return current.rotating;
  }
+ // Ask about the call: end the live part now and wait until the background has it, so it can be transcribed first.
+ async function flush() {
+  const current = call;
+  if (!current || current.ending || Date.now() - current.partAt < FLUSH_MIN_MS) return;
+  clearInterval(current.rotate);
+  await rotate();
+  if (!current.ending) current.rotate = setInterval(rotate, PART_MS);
+  await current.part.queue;
+ }
+ globalThis.SuperChromeMeetRecorder = { flush };
 
  async function finish(discard = false) {
   const current = call;

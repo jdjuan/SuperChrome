@@ -18,7 +18,7 @@
 
  const SYSTEM = `You quietly coach the user during a live video call. Every minute you get the transcript so far.
 Speaker names can be imperfect: "Other speaker" is anyone but the user. The user is marked "(the user)".
-The transcript is about a minute behind the conversation.
+The transcript is about 30 seconds behind the conversation.
 
 The user does not tell you what the call is about: work it out from the title, the people, the conversation and
 "The user's recent calls" (the kinds of calls they usually have, and what those were about). Your guess so far is
@@ -243,7 +243,7 @@ Reply with JSON only, no other text:
  // ---- Ask about this call: a question the user types during the call, answered from the transcript so far ----
  const ASK_SYSTEM = `You help the user during a live video call they are in. They ask you a question about the call
 while it goes on. You get the call's title, the people, a guess of what the call is about, its playbook, the user's recent calls, the
-promises heard so far and the transcript so far (about a minute behind the conversation). The user is marked
+promises heard so far and the transcript so far (up to the moment they asked). The user is marked
 "(the user)"; "Other speaker" is anyone else.
 
 Answer the question in at most 3 short sentences (about 60 words), plainly, ready to glance at during the call.

@@ -340,6 +340,15 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', question: 'Y el precio?' });
  assert.equal(asked.state.answer.a, 'Nada aún.'); assert.match(chats.at(-1).body.messages[1].content, /earlier questions in this call:\nQ: ¿Quién decide\?\nA: \*\*Su socio\*\*/);
  assert.equal(db.calls.get('call-3').asks.length, 2, 'every question stays with the call');
+ // Asking right after something was said: the part the Meet page just sent is transcribed before the answer.
+ db.parts.set('call-3|part|90', { key: 'call-3|part|90', callId: 'call-3', track: 'part', seg: 90, startMs: 0, voicedMs: 5000, status: 'pending', done: true });
+ db.pieces.set('call-3|part|90|0', { key: 'call-3|part|90|0', callId: 'call-3', track: 'part', seg: 90, n: 0, blob: new Blob(['just-said']) });
+ const heardBefore = requests.length; answer = () => said(['speaker_0', 1, 'El presupuesto es de dos millones.']);
+ chatAnswer = 'Dos millones.';
+ await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q-now', question: '¿Cuánto dijo?' });
+ assert.equal(requests.length, heardBefore + 1, 'the newest part is transcribed first'); assert.equal(db.parts.get('call-3|part|90').status, 'done');
+ assert.match(chats.filter(c => /The user's question:\n¿Cuánto dijo\?/.test(c.body.messages[1]?.content || '')).at(-1).body.messages[1].content, /dos millones/, 'the answer sees what was said seconds ago');
+ db.calls.set('call-3', { ...db.calls.get('call-3'), asks: db.calls.get('call-3').asks.filter(a => a.id !== 'q-now') });
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', close: true });
  assert.equal(asked.state.answer.closed, undefined, 'closing one question leaves a later one alone'); assert.equal(db.calls.get('call-3').asks[0].closed, true);
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', close: true });
@@ -570,6 +579,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   q('form input').value = '¿Qué dijo del presupuesto?'; q('form input').dispatchEvent(new page.Event('input'));
   assert.equal(q('button.send').disabled, false);
   q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  await settle();
   const firstId = sentToBg.at(-1).id; assert.ok(firstId);
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, question: '¿Qué dijo del presupuesto?' });
   assert.equal(q('form input').value, ''); assert.equal(q('.answer').hidden, false); assert.equal(q('.answer .q').textContent, '¿Qué dijo del presupuesto?'); assert.equal(q('.answer .a').textContent, 'Looking through the call…');
@@ -645,6 +655,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
   assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
   assert.match(recorder, /SHOT_FIRST_MS = 2 \* 60 \* 1000, SHOT_EVERY_MS = 15 \* 60 \* 1000, SHOT_MAX = 5/, 'a few screenshots per call');
+  assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush \}/); assert.match(recorder, /clearInterval\(current.rotate\);\n  await rotate\(\);/, 'asking sends the part so far');
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');
   const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };

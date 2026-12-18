@@ -118,6 +118,10 @@
   if (!q) return;
   const mine = callId, id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   asking = { id, q, pending: true }; els.input.value = ''; render();
+  // What was said in the last seconds goes to the transcript first (meet-recorder.js), never waiting long for it.
+  const flush = globalThis.SuperChromeMeetRecorder?.flush;
+  if (flush) { let timer; try { await Promise.race([flush(), new Promise(resolve => { timer = setTimeout(resolve, 4000); })]); } catch { /* answer from what is there */ } finally { clearTimeout(timer); } }
+  if (mine !== callId || !els) return;
   const reply = await send({ type: 'meetCoachAsk', callId, id, question: q });
   if (mine !== callId || !els) return;
   if (reply?.state) state = reply.state;
