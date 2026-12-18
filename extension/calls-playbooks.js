@@ -172,7 +172,7 @@ documents will be sent.
  // with one block to paste. current: the playbooks the user already has, to improve instead of starting over.
  function prompt(current = '') {
   const example = BUILTIN.split(/\n(?=## Playbook:)/).find(part => part.startsWith('## Playbook: Sales or discovery call')).trim();
-  return `I use SuperChrome, a Chrome extension that records my Google Meet calls. Its Call Coach shows me a checklist during each call, ticks what gets covered and suggests what to ask. It works from "playbooks": one per kind of call I have. Help me write mine.
+  return `I use SuperChrome, a Chrome extension that records my Google Meet calls. Its Call Coach keeps track of what each kind of call should cover and suggests what to ask, one question at a time. It works from "playbooks": one per kind of call I have. Help me write mine.
 
 1. Interview me first, a few questions at a time, in the language I answer in:
 - Which kinds of calls I have (for example sales, client kickoff, check-in, job interview, 1:1 with my manager).

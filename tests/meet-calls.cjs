@@ -211,7 +211,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(G.parse('{"suggest":true,"kind":"ask","text":"Ask the budget","confidence":0.5}', call).show, null, 'low confidence');
  assert.equal(G.parse('{"suggest":true,"kind":"ask","text":"Pregunta qué fecha es pronto para ellos.","confidence":0.95}', call).show, null, 'a repeat');
  assert.equal(G.parse('not json', call).show, null);
- assert.deepEqual(plain(G.parse('{"suggest":true,"kind":"weird","text":"Ask the budget","why":"","confidence":0.8,"playbook":null}', call)), { show: { kind: 'ask', text: 'Ask the budget', why: '' }, urgent: false, type: null, covered: [], followups: null });
+ assert.deepEqual(plain(G.parse('{"suggest":true,"kind":"weird","text":"Ask the budget","why":"","confidence":0.8,"playbook":null}', call)), { show: { kind: 'ask', text: 'Ask the budget', why: '' }, urgent: false, type: null, covered: [], followups: null, asked: false, answered: false });
  assert.equal(G.paced({ suggestions: [] }, false, 60000), false, 'nothing while people are still saying hello'); assert.equal(G.paced({ suggestions: [] }, false, 130000), true);
  assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, false, 300000), false, 'a pause after each suggestion'); assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, true, 300000), true, 'unless the new one is urgent'); assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, true, 260000), false, 'never back to back');
  assert.equal(G.paced({ suggestions: [{ t: 100000, urgent: true }, { t: 220000, urgent: true }] }, true, 340000), false, 'no more than two urgent ones in six minutes'); assert.equal(G.paced({ suggestions: [{ t: 100000, urgent: true }, { t: 220000, urgent: true }] }, true, 470000), true); assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, false, 390000), true);
@@ -322,8 +322,47 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  await ask({ type: 'callRate', callId: 'call-3', i: 0, rating: 'nonsense' }, {});
  assert.equal(db.calls.get('call-3').suggestions[0].rating, undefined, 'only known ratings are kept');
  const answered = G.request({ startedAt: 0, turns: [], suggestions: [{ t: 0, kind: 'ask', text: 'A', rating: 'misfit', used: false }, { t: 0, kind: 'ask', text: 'B', rating: 'bad', used: false }, { t: 0, kind: 'ask', text: 'C', used: true }, { t: 0, kind: 'ask', text: 'D' }] }, T, {}).messages[1].content;
- assert.match(answered, /ask: A \(the user: good, but not for this call\)\n- \[00:00\] ask: B \(the user: not useful\)\n- \[00:00\] ask: C \(the user: used it\)\n- \[00:00\] ask: D\n/);
+ assert.match(answered, /ask: A \(the user: good, but not for this call\)\n- \[00:00\] ask: B \(the user: not useful\)\n- \[00:00\] ask: C \(the user: asked it\)\n- \[00:00\] ask: D\n/);
  assert.match(G.SYSTEM, /"good, but not for this call"/);
+ // A suggestion you ask in the call leaves the screen by itself, counted as used: the AI reads it as on screen.
+ db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0, suggestions: [...db.calls.get('call-3').suggestions, { t: Date.now() - db.calls.get('call-3').startedAt - 60000, kind: 'ask', text: 'Pregunta quién decide', why: '' }] });
+ assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.cue.text, 'Pregunta quién decide');
+ chatAnswer = '{"covered":[],"followups":[],"asked":true,"suggest":false}';
+ await context.SuperChromeCallsBackground.suggest('call-3');
+ assert.match(chats.at(-1).body.messages[1].content, /On screen now \(answer "asked" about this one\):\n\[\d\d:\d\d\] ask: Pregunta quién decide/);
+ assert.deepEqual(plain([db.calls.get('call-3').suggestions.at(-1).used, db.calls.get('call-3').suggestions.at(-1).by]), [true, 'ai']);
+ assert.equal(tabMessages.at(-1).state.cue, null, 'asked: it leaves the screen');
+ assert.match(G.request({ startedAt: 0, turns: [] }, T, {}).messages[1].content, /On screen now[^\n]*\n\(nothing/);
+ assert.match(G.request({ startedAt: 0, turns: [], suggestions: [{ t: 0, kind: 'ask', text: 'Old' }] }, T, {}, 4 * 60000).messages[1].content, /On screen now[^\n]*\n\(nothing/, 'a suggestion past its 3 minutes is no longer on screen');
+ // Answered by the other person first: it leaves the screen, without counting as used. An expired one is left alone.
+ db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0, suggestions: [...db.calls.get('call-3').suggestions, { t: Date.now() - db.calls.get('call-3').startedAt - 30000, kind: 'ask', text: 'Pregunta el plazo', why: '' }] });
+ chatAnswer = '{"covered":[],"followups":[],"asked":false,"answered":true,"suggest":false}';
+ await context.SuperChromeCallsBackground.suggest('call-3');
+ assert.deepEqual(plain([db.calls.get('call-3').suggestions.at(-1).used, db.calls.get('call-3').suggestions.at(-1).moot]), [null, true]); assert.equal(tabMessages.at(-1).state.cue, null);
+ assert.match(G.request({ startedAt: 0, turns: [], suggestions: [{ t: 0, kind: 'ask', text: 'X', moot: true }] }, T, {}).messages[1].content, /ask: X \(the user: answered without asking\)/);
+ db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0, suggestions: [...db.calls.get('call-3').suggestions, { t: Date.now() - db.calls.get('call-3').startedAt - 5 * 60000, kind: 'ask', text: 'Vieja', why: '' }] });
+ chatAnswer = '{"covered":[],"followups":[],"asked":true,"suggest":false}';
+ await context.SuperChromeCallsBackground.suggest('call-3');
+ assert.equal(db.calls.get('call-3').suggestions.at(-1).used, undefined, 'an expired suggestion is never counted as asked');
+ // Ask about this call: answered from the transcript, only the last answer is on show, and it can be closed.
+ chatAnswer = '**Su socio** decide [01:30].';
+ let asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', question: '  ¿Quién   decide? ' });
+ assert.deepEqual(plain([asked.state.ask, asked.state.answer.id, asked.state.answer.q, asked.state.answer.a, asked.state.answer.pending]), [true, 'q1', '¿Quién decide?', 'Su socio decide [01:30].', null]);
+ assert.ok(tabMessages.some(m => m.state?.answer?.id === 'q1' && m.state.answer.pending), 'the question shows as waiting at once, on both panels');
+ const askSent = chats.at(-1).body; assert.equal(askSent.model, G.MODEL); assert.match(askSent.messages[0].content, /square\nbrackets/);
+ assert.match(askSent.messages[1].content, /The user's question:\n¿Quién decide\?$/); assert.match(askSent.messages[1].content, /Patricia Gómez: hola soy Patricia/); assert.match(askSent.messages[1].content, /## Playbook: Sales/);
+ chatAnswer = 'Nada aún.';
+ asked = await ask({ type: 'coachAsk', callId: 'call-3', question: 'Y el precio?' }, {});
+ assert.equal(asked.state.answer.a, 'Nada aún.'); assert.match(chats.at(-1).body.messages[1].content, /earlier questions in this call:\nQ: ¿Quién decide\?\nA: Su socio/);
+ assert.equal(db.calls.get('call-3').asks.length, 2, 'every question stays with the call');
+ asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', close: true });
+ assert.equal(asked.state.answer.closed, undefined, 'closing one question leaves a later one alone'); assert.equal(db.calls.get('call-3').asks[0].closed, true);
+ asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', close: true });
+ assert.equal(asked.state.answer.closed, true);
+ assert.equal((await ask({ type: 'meetCoachAsk', callId: 'call-3', question: '   ' })).ok, false, 'an empty question is not sent');
+ storage.meetAsk = false;
+ assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.ask, false); assert.equal((await ask({ type: 'meetCoachAsk', callId: 'call-3', question: 'x' })).ok, false, 'off: no question goes out');
+ delete storage.meetAsk;
  // The side panel: an extension page asks which call is on and acts on it; your click on the panel's button opens it.
  const onNow = await ask({ type: 'coachLive' }, {});
  assert.equal(onNow.callId, 'call-3'); assert.equal(onNow.state.type, 'Sales'); assert.equal(onNow.state.side, false);
@@ -588,81 +627,82 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   const root = roots.at(-1), q = sel => root.querySelector(sel), all = sel => [...root.querySelectorAll(sel)];
   assert.ok(page.document.querySelector('superchrome-call-coach'), 'the panel is on the page');
   assert.match(page.document.querySelector('superchrome-call-coach').style.cssText, /position: fixed/, 'on the Meet page the host takes no room');
-  assert.equal(q('select').value, 'Sales'); assert.equal(q('.source').textContent, 'From the title');
-  assert.match(q('.time').textContent, /^1:0\d \/ 45 min$/); assert.equal(q('.count').textContent, '1 of 3');
-  assert.deepEqual(all('.stage').map(s => [s.querySelector('.stagehead span').textContent, s.hasAttribute('data-closed'), s.hasAttribute('data-now')]), [['Open', false, false], ['Discover', false, true], ['Close', false, false]], 'every stage stays open, so what was covered stays in view');
-  all('.stagehead')[0].click(); assert.equal(all('.stage')[0].hasAttribute('data-closed'), true, 'a click on its name folds a stage by hand'); all('.stagehead')[0].click(); assert.equal(all('.stage')[0].hasAttribute('data-closed'), false);
-  // An item that is not needed in this call: skipped, it is struck through and leaves the count; again brings it back.
-  assert.deepEqual(all('.skip').map(b => b.getAttribute('aria-label')), ['Not needed in this call: What they tried before', 'Not needed in this call: Next step with a date'], 'only open items can be skipped');
-  all('.skip')[1].click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'skip', id: 'c3', skipped: true });
-  assert.equal(q('.count').textContent, '1 of 2'); assert.equal(all('.bar i').length, 2); assert.equal(all('li.row')[2].hasAttribute('data-skipped'), true); assert.equal(all('.stagehead .n')[2].textContent, '–');
-  assert.equal(all('.skip')[1].getAttribute('aria-label'), 'Bring back: Next step with a date');
-  all('.skip')[1].click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'skip', id: 'c3', skipped: false }); assert.equal(q('.count').textContent, '1 of 3');
-  assert.deepEqual(all('.item').map(b => [b.getAttribute('aria-checked'), b.hasAttribute('data-next')]), [['true', false], ['false', true], ['false', false]]);
-  assert.equal(all('.bar i[data-done]').length, 1);
-  assert.equal(q('.cue').hidden, false); assert.equal(q('.cue .kind').textContent, 'Ask'); assert.equal(q('.cue .text').textContent, 'Pregunta cuándo le responde su socio');
-  assert.deepEqual(all('.follow li').map(li => [li.querySelector('b').textContent, li.querySelector('.when').textContent, li.querySelector('.when').hasAttribute('data-none')]), [['Patricia', 'no date', true], ['You', 'today', false]]);
-  // Ticking by hand, answering the suggestion, picking the kind of call.
-  all('.item')[1].click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'check', id: 'c2', done: true });
-  assert.equal(all('.item')[1].getAttribute('aria-checked'), 'true');
-  assert.deepEqual(all('.rate button').map(b => b.textContent), ['Used it', 'Good', 'Good, not here', 'Not useful']);
-  q('.used').click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 0, used: true }); assert.equal(q('.cue').hidden, true);
+  // Small on purpose: one suggestion and the field to ask. The checklist, promises and the kind of call stay behind the scenes.
+  assert.equal(q('select'), null); assert.equal(q('.stage'), null); assert.equal(q('.follow'), null); assert.equal(q('.rate'), null); assert.equal(q('.talk'), null);
+  assert.match(q('.time').textContent, /^1:0\d \/ 45$/);
+  assert.equal(q('.cue').hidden, false); assert.equal(q('.cue .text').textContent, 'Pregunta cuándo le responde su socio'); assert.equal(q('.cue .why').textContent, 'A promise without a date');
+  // A suggestion only closes; closed, it is kept as not helpful at that moment.
+  assert.deepEqual(all('.cue button').map(b => b.getAttribute('aria-label')), ['Close this suggestion']);
+  q('.cue button.close').click();
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 0, used: false }); assert.equal(q('.cue').hidden, true);
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 1, text: 'Otra' } } });
-  assert.equal(q('.cue').hidden, false); q('.bad').click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 1, used: false, rating: 'bad' }); assert.equal(q('.cue').hidden, true);
+  assert.equal(q('.cue').hidden, false); page.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 1, used: false }, 'Escape closes it too');
+  // Asked in the call: the background drops it from the state, and it leaves the screen by itself.
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 2, text: 'Una más' } } });
-  q('.good').click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 2, used: false, rating: 'good' });
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 3, text: 'Buena, pero no aquí' } } });
-  q('.misfit').click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'cue', i: 3, used: false, rating: 'misfit' }); assert.equal(q('.cue').hidden, true);
-  // What the call is about: a button to write it, Enter saves, Escape leaves it as it was (and leaves the suggestion alone).
-  assert.equal(q('.purpose .add').hidden, false); assert.equal(q('.purpose .shown').hidden, true); assert.equal(q('.purpose .form').hidden, true);
-  q('.purpose .add').click();
-  assert.equal(q('.purpose .form').hidden, false); assert.equal(root.activeElement, q('.purpose textarea'));
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 4, text: 'Sigue aquí' } } });
-  q('.purpose textarea').value = 'Mostrarle a Ana el onboarding';
-  page.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape' }));
-  assert.equal(q('.cue').hidden, false, 'Escape while writing is not an answer to the suggestion');
-  q('.purpose textarea').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'purpose', text: 'Mostrarle a Ana el onboarding' });
-  assert.equal(q('.purpose .form').hidden, true); assert.equal(q('.purpose .shown').hidden, false); assert.equal(q('.purpose .said').textContent, 'Mostrarle a Ana el onboarding');
-  q('.purpose .shown button').click(); assert.equal(q('.purpose textarea').value, 'Mostrarle a Ana el onboarding', 'changing it starts from what it says');
-  q('.purpose textarea').value = 'Otra cosa';
-  q('.purpose textarea').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(q('.purpose .said').textContent, 'Mostrarle a Ana el onboarding'); assert.equal(sentToBg.at(-1).text, 'Mostrarle a Ana el onboarding');
+  assert.equal(q('.cue').hidden, false);
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null } });
-  // The general playbook reads as no playbook; with what the call is about, nothing is detected any more.
-  assert.deepEqual(all('select option').map(o => [o.value, o.textContent]), [['Any call', 'Any call (no playbook)'], ['Sales', 'Sales']]);
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, type: 'Any call', source: 'default', cue: null } });
-  assert.equal(q('.source').textContent, 'Detecting the kind of call');
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, type: 'Any call', source: 'default', purpose: 'Mostrarle a Ana el onboarding', cue: null } });
-  assert.equal(q('.source').textContent, 'Only the goal and the next steps. Suggestions follow what this call is about.');
+  assert.equal(q('.cue').hidden, true);
+  // Ask about this call: Enter sends, the answer shows with its times set apart, only the last one, and it closes.
+  assert.equal(q('.answer').hidden, true); assert.equal(q('form input').placeholder, 'Ask about this call'); assert.equal(q('button.send').disabled, true);
+  let reply = null; const sendNow = page.chrome.runtime.sendMessage;
+  page.chrome.runtime.sendMessage = (m, cb) => { if (/Ask$|^coachAsk$/.test(m.type)) { sentToBg.push(m); reply = cb; return; } sendNow(m, cb); };
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 3, text: 'Sigue aquí' } } });
+  q('form input').value = '¿Qué dijo del presupuesto?'; q('form input').dispatchEvent(new page.Event('input'));
+  assert.equal(q('button.send').disabled, false);
+  q('form input').value = '¿Qué dijo del presupuesto?'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  const firstId = sentToBg.at(-1).id; assert.ok(firstId);
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, question: '¿Qué dijo del presupuesto?' });
+  assert.equal(q('form input').value, ''); assert.equal(q('.answer').hidden, false); assert.equal(q('.answer .q').textContent, '¿Qué dijo del presupuesto?'); assert.equal(q('.answer .a').textContent, 'Looking through the call…');
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null, ask: true, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', pending: true } } });
+  assert.equal(q('.answer .a').textContent, 'Looking through the call…', 'waiting, from the background');
+  reply({ ok: true, state: { ...panelState, cue: null, ask: true, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', a: 'Unos 1,5 millones [12:40], y decide finanzas [14:05].' } } });
+  await settle();
+  assert.equal(q('.answer .a').textContent, 'Unos 1,5 millones 12:40, y decide finanzas 14:05.'); assert.deepEqual(all('.answer .ts').map(t => t.textContent), ['12:40', '14:05']);
+  q('.answer button.close').click();
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, close: true }); assert.equal(q('.answer').hidden, true);
+  // Closing a question while it waits closes that one: a later question still shows.
+  q('form input').value = 'Primera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  const waitingId = sentToBg.at(-1).id, firstReply = reply;
+  q('.answer button.close').click();
+  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: waitingId, close: true }); assert.equal(q('.answer').hidden, true);
+  firstReply({ ok: true, state: { ...panelState, cue: null, ask: true, answer: { id: waitingId, t: 2, q: 'Primera', a: 'Respuesta', closed: true } } }); await settle();
+  assert.equal(q('.answer').hidden, true, 'its answer does not come back');
+  q('form input').value = 'Otra'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  reply({ ok: false, error: 'No answer this time. Try again.' }); await settle();
+  assert.equal(q('.answer .a').textContent, 'No answer this time. Try again.'); assert.ok(q('.answer').hasAttribute('data-error'));
+  q('.answer button.close').click(); assert.equal(q('.answer').hidden, true);
+  // Typing in the field never reaches Meet's shortcuts; Escape there clears it and leaves the suggestion alone.
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 5, text: 'Aquí sigue' } } });
+  let meetHeard = 0; page.document.addEventListener('keydown', () => { meetHeard++; }, true);
+  q('form input').focus(); q('form input').value = 'abc';
+  q('form input').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'a', bubbles: true, composed: true }));
+  assert.equal(meetHeard, 0, 'Meet never hears keys typed in the field');
+  q('form input').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+  assert.equal(q('form input').value, ''); assert.equal(q('button.send').disabled, true); assert.equal(q('.cue').hidden, false);
+  page.chrome.runtime.sendMessage = sendNow;
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null, ask: false } });
+  assert.equal(q('.body').hidden, true, 'asking switched off: no field');
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null } });
   // The button to the side panel; while the side panel shows, the panel on the page hides.
   q('.head button.icon:not(.fold)').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSide' });
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, side: true } });
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, side: true, cue: { ...panelState.cue, i: 6, text: 'En el panel lateral' } } });
   assert.equal(page.document.querySelector('superchrome-call-coach').style.display, 'none');
+  const before = sentToBg.length; page.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.equal(sentToBg.length, before, 'Escape on the Meet page does not close what the side panel shows');
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, side: false } });
   assert.equal(page.document.querySelector('superchrome-call-coach').style.display, '');
-  q('select').value = 'Any call'; q('select').dispatchEvent(new page.Event('change'));
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSet', callId: 'c', action: 'type', name: 'Any call' });
-  // A new state from the background redraws it; little planned time left says so once.
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, plannedMin: 15, items: panelState.items.map(i => ({ ...i, done: i.id !== 'c3' })), cue: null } });
-  assert.equal(q('.count').textContent, '2 of 3');
+  // Little planned time left says so once, with what is still open at the end of the playbook.
   await page.SuperChromeMeetCoach.start({ callId: 'c', startedAt: Date.now() - 13 * 60000 });
   const late = roots.at(-1);
   panelState = { ...panelState, plannedMin: 15, cue: null };
   listener({ type: 'meetCoach', callId: 'c', state: structuredClone(panelState) });
-  assert.equal(late.querySelector('.cue .kind').textContent, 'Time'); assert.match(late.querySelector('.cue .text').textContent, /^2 minutes left$/); assert.match(late.querySelector('.cue .why').textContent, /Still open: Next step with a date/);
-  assert.equal(late.querySelector('.time').hasAttribute('data-low'), true); assert.equal(late.querySelector('.rate').hidden, true, 'a time reminder is not rated');
+  assert.match(late.querySelector('.cue .text').textContent, /^2 minutes left$/); assert.match(late.querySelector('.cue .why').textContent, /Still open: Next step with a date/); assert.ok(late.querySelector('.cue').hasAttribute('data-warn'));
+  assert.equal(late.querySelector('.time').hasAttribute('data-low'), true);
+  late.querySelector('.cue button.close').click(); assert.equal(late.querySelector('.cue').hidden, true); assert.notEqual(sentToBg.at(-1).action, 'cue', 'a time reminder is not kept as an answer');
   late.querySelector('.fold').click();
-  assert.equal(late.querySelector('.panel').hasAttribute('data-collapsed'), true); assert.equal(late.querySelector('.tally').textContent, '1/3');
+  assert.equal(late.querySelector('.panel').hasAttribute('data-collapsed'), true);
   page.SuperChromeMeetCoach.stop();
   assert.equal(page.document.querySelector('superchrome-call-coach'), null, 'gone when the recording stops');
   // The same panel in Chrome's side panel: it is the page, talks with its own message names, and has no move or fold buttons.
@@ -671,8 +711,8 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.equal(sentToBg.findLast(m => /Get$/.test(m.type)).type, 'coachGet'); assert.ok(sideHost.hasAttribute('data-side')); assert.match(sideHost.style.cssText, /position: static/);
   assert.equal(sideRoot.querySelector('.fold').hidden, true); let closed = 0; page.close = () => { closed++; };
   sideRoot.querySelector('.head button.icon:not(.fold)').click(); assert.equal(closed, 1, 'its button closes the side panel, which brings the panel back onto the call');
-  sideRoot.querySelectorAll('.item')[2].click();
-  assert.equal(sentToBg.at(-1).type, 'coachSet');
+  sideRoot.querySelector('form input').value = 'x'; sideRoot.querySelector('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  assert.equal(sentToBg.at(-1).type, 'coachAsk');
   page.SuperChromeMeetCoach.stop();
   // The side panel page: it closes by itself when the call it was showing is over, and only then.
   {
@@ -692,7 +732,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    assert.equal(closedSide, 1, 'the call ended: the side panel closes');
   }
   // Call Coach set to live in the side panel: on the call it is a small bar that opens the side panel.
-  // Talk time: the meter, and a nudge once per moment, at most one every 10 minutes, never rated.
+  // Talk time: a nudge once per moment, at most one every 10 minutes, never kept as an answer.
   {
    const talkNow = { last: 700, you: 400, others: 300, share: 57, recentShare: 80, longest: 140, run: 0, range: [25, 50], cue: { kind: 'talk', key: 'much:1', text: 'You talked 80% of the last 10 minutes', why: 'Aim for 50% or less.' } };
    panelState = { ...panelState, plannedMin: 0, cue: null, place: 'side', talk: talkNow };
@@ -702,15 +742,10 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    assert.equal(r.querySelector('.head button.icon:not(.fold)').getAttribute('aria-label'), 'Open Call Coach in the side panel');
    r.querySelector('.head strong').click();
    assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSide' }, 'a click on the bar opens the side panel');
-   assert.equal(r.querySelector('.talk').hidden, false); assert.equal(r.querySelector('.talk .value').textContent, 'You 57%'); assert.ok(r.querySelector('.talk').hasAttribute('data-off'), 'lately outside the range');
-   assert.equal(r.querySelector('.talk .you').style.width, '57%'); assert.equal(r.querySelector('.talk .fit').style.left, '25%'); assert.match(r.querySelector('.talk').title, /longest stretch without a break: 2:20/);
-   assert.equal(r.querySelector('.cue').hidden, false); assert.equal(r.querySelector('.cue .kind').textContent, 'Talk time'); assert.equal(r.querySelector('.cue .text').textContent, 'You talked 80% of the last 10 minutes');
-   assert.equal(r.querySelector('.rate').hidden, true, 'a talk nudge is not rated');
-   r.querySelector('.cue button.icon').click(); assert.equal(r.querySelector('.cue').hidden, true);
+   assert.equal(r.querySelector('.cue').hidden, false); assert.equal(r.querySelector('.cue .text').textContent, 'You talked 80% of the last 10 minutes');
+   r.querySelector('.cue button.close').click(); assert.equal(r.querySelector('.cue').hidden, true);
    listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, talk: { ...talkNow, cue: { ...talkNow.cue, key: 'run:600', text: 'You have talked for 2 minutes without a break' } } } });
    assert.equal(r.querySelector('.cue').hidden, true, 'one talk nudge per 10 minutes');
-   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, talk: { ...talkNow, share: null } } });
-   assert.equal(r.querySelector('.talk').hidden, true, 'no meter until anyone else was heard');
    listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, place: 'page' } });
    assert.equal(panel.hasAttribute('data-compact'), false, 'set to the Meet call: the full panel');
    page.SuperChromeMeetCoach.stop();
@@ -806,11 +841,11 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    const base = Object.fromEntries([...theme.match(new RegExp(mode + ":\\{([^}]+)\\}"))[1].matchAll(/(\w+):'(#[0-9a-f]{6})'/g)].map(m => [m[1], m[2]]));
    const mine = Object.fromEntries([...own[mode].matchAll(/--(\w+):(#[0-9a-f]{6})/g)].map(m => [m[1], m[2]]));
    const pairs = [['text', base.text, base.surface], ['muted', base.muted, base.surface], ['accent', base.accent, base.surface], ['muted on button', base.muted, base.button], ['text on wash', base.text, mine.wash], ['accent on wash', base.accent, mine.wash], ['muted on wash', base.muted, mine.wash],
-    ['ok', mine.ok, base.surface], ['ok on wash', mine.ok, mine.okwash], ['warn on wash', mine.warn, mine.warnwash], ['text on warn wash', base.text, mine.warnwash], ['muted on warn wash', base.muted, mine.warnwash], ['tick', base.surface, mine.ok], ['used button', base.surface, base.accent]];
+    ['warn on wash', mine.warn, mine.warnwash], ['text on warn wash', base.text, mine.warnwash], ['text on time chip', base.text, mine.q], ['send button', base.surface, base.accent]];
    for (const [name, fg, bg] of pairs) assert.ok(ratio(fg, bg) >= 4.5, `${mode}: ${name} ${fg} on ${bg} is ${ratio(fg, bg).toFixed(2)}:1`);
   }
  }
  assert.ok(fs.existsSync(path.join(dir, 'icons/apps/meet.svg')));
- console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup, the Calls page with setup, playbooks, settings and paged transcripts) and Call Coach (playbooks, checklist, follow-ups, suggestions, ratings, panel, side panel, contrast).');
+ console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup, the Calls page with setup, playbooks, settings and paged transcripts) and Call Coach (playbooks, checklist, follow-ups, suggestions that close or leave once asked, ask about the call, panel, side panel, contrast).');
  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

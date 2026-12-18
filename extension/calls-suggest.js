@@ -11,6 +11,8 @@
  const MODEL = 'anthropic/claude-haiku-5.5';
  const MIN_WORDS = 60, NEW_WORDS = 25, MIN_CONFIDENCE = 0.7, MAX_TRANSCRIPT = 60000;
  // Pacing: nothing while people are still saying hello, and a pause after each suggestion unless the new one can't wait.
+ // A suggestion shows for 3 minutes (CUE_MS in meet-coach.js), unless it is closed or asked first.
+ const ON_SCREEN_MS = 3 * 60 * 1000;
  const QUIET_START_MS = 2 * 60 * 1000, PAUSE_MS = 3 * 60 * 1000, URGENT_PAUSE_MS = 100 * 1000, URGENT_WINDOW_MS = 6 * 60 * 1000;
  const KINDS = ['ask', 'clarify', 'mention', 'confirm'];
 
@@ -23,7 +25,7 @@ purpose of the call, and it matters more than any playbook. A call on the genera
 only two checklist items, the goal at the start and the next steps at the end: there your questions are what helps
 most, the ones that get the user what they came for.
 
-You answer with four things.
+You answer with five things.
 
 1. "covered": ids of checklist items that are now clearly done in the transcript (the user did it, or the answer
 came up by itself). Only items listed as open. The order does not matter: tick an item whenever it happens, early
@@ -50,7 +52,12 @@ none was given. "what" is always in English, at most 8 words. At most 6. None me
 
 3. "call_type": the name of the playbook that fits this call, copied exactly, or null if none clearly fits.
 
-4. ONE suggestion to put on the user's screen now, or none. Kinds:
+4. About the suggestion now on the user's screen ("On screen now"), if there is one:
+"asked": true only when the user asked or said it in the transcript after it appeared, in any words. It then
+leaves the screen, counted as used. "answered": true when the other person already gave the answer without the
+user asking: it leaves the screen too, but the user did not use it. Otherwise both false.
+
+5. ONE suggestion to put on the user's screen now, or none. Kinds:
 - ask: a question the user should ask,
 - clarify: something said that is vague, ambiguous or contradictory and matters (a date, a number, who decides),
 - mention: a point the user should bring up (an answer to an objection, a fact from the playbook),
@@ -91,9 +98,12 @@ of the call, or people start to say goodbye.
 Checklist items the user marked as not needed are off the table: never suggest them, or a question close to them.
 Not every call needs a next meeting: suggest agreeing on one only when something concrete came up to follow up on.
 
-Earlier suggestions carry the user's answer when they gave one. "good, but not for this call": the question was
-fine, but it did not fit what this call is about: keep the next ones closer to the call's purpose. "not useful":
-nothing like it again. "used it" and "good": more like those.
+Earlier suggestions carry what the user did with them. "asked it": the user asked or said it, so more like that.
+"answered without asking": the other person got there first, so suggest earlier or about what comes next.
+"closed": the user closed it without using it, so it did not help at that moment: keep the next ones closer to the
+call's purpose and to what is being said. Older answers may also say "good", "good, but not for this call" or "not
+useful". Questions the user asks on their own in the transcript show what they care about in this call: suggest
+in that direction, never what they already asked.
 
 Rules for the suggestion: specific to this conversation, about what is being said now (not something already
 answered or that the other person is answering), never an earlier suggestion again, not even in other words,
@@ -106,9 +116,14 @@ Spanish. At most 14 words, addressed to the user, starting with a verb. "why" is
 user, in English, at most 20 words.
 
 Reply with JSON only, no other text:
-{"language": "<language spoken>", "call_type": "<playbook name or null>", "covered": ["c1"], "followups": [{"who": "me", "what": "...", "when": null}], "suggest": true or false, "kind": "ask|clarify|mention|confirm", "text": "...", "why": "...", "urgent": true or false, "confidence": 0.0 to 1.0}`;
+{"language": "<language spoken>", "call_type": "<playbook name or null>", "covered": ["c1"], "followups": [{"who": "me", "what": "...", "when": null}], "asked": true or false, "answered": true or false, "suggest": true or false, "kind": "ask|clarify|mention|confirm", "text": "...", "why": "...", "urgent": true or false, "confidence": 0.0 to 1.0}`;
 
  const words = text => (text.match(/\S+/g) || []).length;
+ // The suggestion on the user's screen: the last one, unanswered, shown less than ON_SCREEN_MS ago.
+ function visible(call, now = Date.now()) {
+  const last = (call.suggestions || []).at(-1);
+  return last && last.used == null && last.rating == null && !last.moot && now - call.startedAt - last.t < ON_SCREEN_MS ? last : null;
+ }
  const norm = text => String(text || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
  // The transcript as the model reads it, with your lines marked.
@@ -130,7 +145,7 @@ Reply with JSON only, no other text:
  }
 
  // How the user answered a suggestion during the call, as the model reads it.
- const answered = s => [s.used === true && 'used it', s.rating === 'good' && 'good', s.rating === 'misfit' && 'good, but not for this call', s.rating === 'bad' && 'not useful'].filter(Boolean).join(', ') || (s.used === false ? 'dismissed' : '');
+ const answered = s => [s.used === true && 'asked it', s.rating === 'good' && 'good', s.rating === 'misfit' && 'good, but not for this call', s.rating === 'bad' && 'not useful', s.moot && 'answered without asking'].filter(Boolean).join(', ') || (s.used === false ? 'closed' : '');
 
  // options: { playbooks: text of every playbook, names: their names, wantType: the call has no playbook yet,
  //            generic: the name of the general playbook, lessons: what the user's ratings of earlier suggestions taught,
@@ -141,6 +156,7 @@ Reply with JSON only, no other text:
   const open = items.filter(i => !i.done && !i.skipped).map(i => `- ${i.id} [${i.stage}] ${i.text}`).join('\n') || '(none)';
   const skipped = items.filter(i => i.skipped).map(i => `- [${i.stage}] ${i.text}`).join('\n');
   const done = items.filter(i => i.done).map(i => `- [${i.stage}] ${i.text}`).join('\n') || '(none)';
+  const onScreenNow = visible(call, now), onScreen = onScreenNow ? `[${T.clock(onScreenNow.t)}] ${onScreenNow.kind}: ${onScreenNow.text}` : '(nothing: answer "asked" and "answered" false)';
   const promised = (coach.followups || []).map(f => `- ${f.mine ? 'me' : f.who}: ${f.what} (${f.when || 'no date yet'})`).join('\n') || '(none)';
   const elapsed = now - call.startedAt, planned = (coach.plannedMin || 0) * 60000;
   // How much the user talks: so a long explanation by the other person invites a question (f).
@@ -161,6 +177,7 @@ Reply with JSON only, no other text:
    ...(skipped ? [`Checklist, not needed in this call (the user said so: never tick or suggest these):\n${skipped}`] : []),
    `Follow-ups so far (keep their wording):\n${promised}`,
    `Earlier suggestions (never repeat these):\n${earlier}`,
+   `On screen now (answer "asked" about this one):\n${onScreen}`,
    ...(String(options.lessons || '').trim() ? [`Lessons from the user's ratings of your earlier suggestions (they come first; follow them):\n${String(options.lessons).trim()}`] : []),
    `Call playbooks:\n${String(options.playbooks || '').trim() || '(none: be extra strict, suggest only clear gaps)'}`,
    `Transcript so far:\n${transcriptOf(call, T)}`
@@ -194,7 +211,7 @@ Reply with JSON only, no other text:
   return null;
  }
 
- const NOTHING = { show: null, urgent: false, type: null, covered: [], followups: null };
+ const NOTHING = { show: null, urgent: false, type: null, covered: [], followups: null, asked: false, answered: false };
  // The model's answer: what to show (or null), the playbook it picked, the items it ticks and the promises it heard.
  function parse(content, call) {
   const match = String(content || '').match(/\{[\s\S]*\}/);
@@ -214,8 +231,44 @@ Reply with JSON only, no other text:
    const who = String(f.who || '').trim().slice(0, 40), when = f.when == null || /^(null|none|unknown|n\/a)?$/i.test(String(f.when).trim()) ? '' : String(f.when).trim().slice(0, 40);
    return { who: self.test(who) ? 'You' : who || 'Someone', mine: self.test(who), what: String(f.what).trim().slice(0, 120), when };
   }).slice(0, 6) : null;
-  return { show, urgent: !!show && data.urgent === true, type, covered, followups };
+  return { show, urgent: !!show && data.urgent === true, type, covered, followups, asked: data.asked === true, answered: data.asked !== true && data.answered === true };
  }
 
- globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, transcriptOf, due, request, parse, paced, talkCue, KINDS };
+ // ---- Ask about this call: a question the user types during the call, answered from the transcript so far ----
+ const ASK_SYSTEM = `You help the user during a live video call they are in. They ask you a question about the call
+while it goes on. You get the call's title, the people, what the user said the call is about, its playbook, the
+promises heard so far and the transcript so far (about a minute behind the conversation). The user is marked
+"(the user)"; "Other speaker" is anyone else.
+
+Answer the question in at most 3 short sentences (about 60 words), plainly, ready to glance at during the call.
+Use only what was said in the transcript, the playbook and the facts given; never invent what someone said, a
+number, a date or a promise. When the transcript does not say it, say so in one sentence and, if useful, suggest the
+one question that would find out. When you rely on something said, put its time from the transcript in square
+brackets right after it, like [12:40]. When asked what to ask or say next, give one or two concrete lines in the
+language spoken in the call. Otherwise answer in the language of the question. No preamble, no lists, no markdown.`;
+ const MAX_QUESTION = 300;
+ function ask(call, T, question, options = {}) {
+  const coach = call.coach || {}, purpose = String(coach.purpose || '').trim();
+  const promised = (coach.followups || []).map(f => `- ${f.mine ? 'me' : f.who}: ${f.what} (${f.when || 'no date yet'})`).join('\n') || '(none)';
+  const open = (coach.items || []).filter(i => !i.done && !i.skipped).map(i => `- ${i.text}`).join('\n') || '(none)';
+  const earlier = (call.asks || []).slice(-4).map(a => `Q: ${a.q}\nA: ${a.a}`).join('\n\n');
+  const user = [
+   `Call title: ${T.titleOf(call)}`,
+   `Other people in the call: ${T.peopleOf(call).join(', ') || 'unknown'}`,
+   `The user: ${T.selfOf(call) || 'unknown name'}`,
+   `Time into the call: ${T.clock(Date.now() - call.startedAt)}`,
+   ...(purpose ? [`What the user says this call is about:\n${purpose}`] : []),
+   `This call's playbook: ${coach.type || 'none'}`,
+   `What the playbook says is still open in this call:\n${open}`,
+   `Promises so far:\n${promised}`,
+   ...(String(options.playbook || '').trim() ? [`The playbook:\n${String(options.playbook).trim()}`] : []),
+   ...(earlier ? [`The user's earlier questions in this call:\n${earlier}`] : []),
+   `Transcript so far:\n${transcriptOf(call, T) || '(nothing transcribed yet)'}`,
+   `The user's question:\n${String(question || '').trim().slice(0, MAX_QUESTION)}`
+  ].join('\n\n');
+  return { model: MODEL, max_tokens: 400, temperature: 0.2, messages: [{ role: 'system', content: ASK_SYSTEM }, { role: 'user', content: user }] };
+ }
+ const answerOf = content => String(content || '').replace(/\*\*/g, '').replace(/\s+\n/g, '\n').trim().slice(0, 1200);
+
+ globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, ASK_SYSTEM, MAX_QUESTION, ON_SCREEN_MS, visible, transcriptOf, due, request, parse, paced, talkCue, ask, answerOf, KINDS };
 })();

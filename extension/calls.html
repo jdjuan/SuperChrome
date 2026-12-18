@@ -167,7 +167,7 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 </li>
 <li id="step-playbooks" data-done="false">
 <div class="step-head"><span class="num">2</span><h3>Set up your call playbooks</h3></div>
-<p class="todo">A playbook tells Call Coach what one kind of call should cover: the checklist on screen, what to ask, your prices and answers. Let your AI write yours, or start with the built-in ones.</p>
+<p class="todo">A playbook tells Call Coach what one kind of call should cover: the points to get to, what to ask, your prices and answers. Let your AI write yours, or start with the built-in ones.</p>
 <div class="row todo"><button class="action primary copy-prompt" type="button">Copy prompt for your AI</button><button id="use-builtin" class="action" type="button">Start with the built-in ones</button></div>
 <p class="done-note" hidden>Playbooks ready. Change them any time in Playbooks.</p>
 </li>
@@ -218,9 +218,10 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 </div>
 <div class="card">
 <h3>Call Coach</h3>
-<div class="opt"><label for="meet-checklist">Call checklist</label><input id="meet-checklist" type="checkbox" disabled><p>A panel on the call with what this kind of call should cover. AI ticks each item when the conversation gets there, or you tick it.</p></div>
-<div class="opt"><label for="meet-suggest">Suggestions during calls</label><input id="meet-suggest" type="checkbox" disabled><p>One hint at a time, only when it is worth it: a question to ask, a promise without a date. They follow what you say the call is about, which you write or say before you join, or write on the panel during the call. Rate them so they get better: used it, good, good but not for this call, or not useful. Both together cost about $0.08 per hour.</p></div>
-<div class="opt"><label for="meet-talk">Talk time</label><input id="meet-talk" type="checkbox" disabled><p>How much of the talking is yours, against what fits that kind of call. A nudge when you talk two minutes without a break, or too much or too little in the last ten minutes.</p></div>
+<div class="opt"><label for="meet-checklist">Playbook checklist</label><input id="meet-checklist" type="checkbox" disabled><p>What this kind of call should cover, from its playbook. AI keeps track of it behind the scenes and suggests what is still open as a question. It shows on the call's page afterwards.</p></div>
+<div class="opt"><label for="meet-suggest">Suggestions during calls</label><input id="meet-suggest" type="checkbox" disabled><p>One hint at a time, only when it is worth it: a question to ask, a promise without a date. They follow what you say the call is about, which you write or say before you join. Close one you do not need; one you ask goes away by itself. Call Coach learns from both. Both together cost about $0.08 per hour.</p></div>
+<div class="opt"><label for="meet-ask">Ask about the call</label><input id="meet-ask" type="checkbox" disabled><p>A field on Call Coach to ask the AI about the call while it goes on: "what did she say about the budget?", "what have I not asked?". It answers from the transcript so far, with the minute it heard it. People who see a tab you share do not see it; they do if you share your whole window or screen. About $0.01 per question.</p></div>
+<div class="opt"><label for="meet-talk">Talk time</label><input id="meet-talk" type="checkbox" disabled><p>How much of the talking is yours, against what fits that kind of call. Call Coach nudges you when you talk two minutes without a break, or too much or too little in the last ten minutes.</p></div>
 <div class="opt"><label for="meet-place">Where Call Coach shows</label><select id="meet-place" class="field" disabled><option value="side">Chrome's side panel</option><option value="page">On the Meet call</option></select><p>The side panel opens with your first click on the call, usually Join now, and stays in view while you present another tab. People who see a tab you share do not see it; they do if you share your whole window or screen. Before you join, say there what the call is about, typed or out loud, and pick a playbook if one fits.</p></div>
 <div class="opt"><strong>Side panel</strong><button id="open-side" class="action" type="button">Open side panel</button><p>Opens it now, in this window.</p></div>
 </div>

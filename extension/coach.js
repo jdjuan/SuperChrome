@@ -47,7 +47,7 @@
    if (upcoming) paintNext(upcoming);
    if (showing || upcoming) return;
    document.body.style.background = '';
-   const off = id && reply?.state && !reply.state.cues && !reply.state.checklist;
+   const off = id && reply?.state && !reply.state.cues && !reply.state.checklist && !reply.state.ask;
    title.textContent = off ? 'Call Coach is switched off' : 'No call is being recorded';
    text.hidden = !!off;
    lastId = reply?.last?.id || '';

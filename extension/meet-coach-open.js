@@ -24,8 +24,8 @@
  const openSide = () => send({ type: 'meetCoachSide' });
 
  async function read() {
-  const s = await chrome.storage.local.get({ meetRecord: false, meetSuggest: true, meetChecklist: true, meetCoachPlace: 'side', aiKeys: {} });
-  on = s.meetRecord === true && !!s.aiKeys?.gateway && (s.meetSuggest !== false || s.meetChecklist !== false) && s.meetCoachPlace !== 'page';
+  const s = await chrome.storage.local.get({ meetRecord: false, meetSuggest: true, meetChecklist: true, meetAsk: true, meetCoachPlace: 'side', aiKeys: {} });
+  on = s.meetRecord === true && !!s.aiKeys?.gateway && (s.meetSuggest !== false || s.meetChecklist !== false || s.meetAsk !== false) && s.meetCoachPlace !== 'page';
  }
 
  document.addEventListener('click', event => {

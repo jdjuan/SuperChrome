@@ -3,7 +3,7 @@
  const $ = id => document.getElementById(id), P = globalThis.SuperChromePlaybooks;
  const ORIGIN = 'https://ai-gateway.vercel.sh/*', VIEWS = ['transcripts', 'playbooks', 'settings'];
  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.filter(c => c != null)); return node; };
- let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetChecklist: true, meetTalk: true, meetCoachPlace: 'side', meetLanguage: '', meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} };
+ let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetChecklist: true, meetTalk: true, meetAsk: true, meetCoachPlace: 'side', meetLanguage: '', meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} };
  let fileText = '', keyOk = false, windowId = null;
 
  // ---- views: #transcripts (or a call's id), #playbooks, #settings ------------------------------------
@@ -97,7 +97,7 @@
 
  // ---- settings ----------------------------------------------------------------------------------------
  const say = (text, ok) => { const status = $('settings-status'); status.textContent = text; status.toggleAttribute('data-ok', !!ok); };
- const record = $('meet-record'), shots = $('meet-shots'), checklist = $('meet-checklist'), suggestions = $('meet-suggest'), talk = $('meet-talk'), place = $('meet-place'), language = $('meet-language');
+ const record = $('meet-record'), shots = $('meet-shots'), checklist = $('meet-checklist'), suggestions = $('meet-suggest'), talk = $('meet-talk'), askField = $('meet-ask'), place = $('meet-place'), language = $('meet-language');
  record.addEventListener('change', async () => {
   if (!record.checked) { await chrome.storage.local.set({ meetRecord: false }); say('Calls are not recorded.'); return; }
   if (await hasKey()) { await chrome.storage.local.set({ meetRecord: true }); say('On. Your next Meet call is recorded.', true); return; }
@@ -106,9 +106,10 @@
  });
  const toggle = (input, key, on, off) => input.addEventListener('change', async () => { await chrome.storage.local.set({ [key]: input.checked }); say(input.checked ? on : off, input.checked); });
  toggle(shots, 'meetShots', 'Screenshots on. One every 5 minutes while a call is recorded.', 'Screenshots off.');
- toggle(checklist, 'meetChecklist', 'Call checklist on. It shows on your next recorded call.', 'Call checklist off.');
+ toggle(checklist, 'meetChecklist', 'Playbook checklist on. Call Coach suggests what is still open.', 'Playbook checklist off.');
  toggle(suggestions, 'meetSuggest', 'Suggestions on. You only see one when there is something worth asking or saying.', 'Suggestions off.');
- toggle(talk, 'meetTalk', 'Talk time on. Call Coach shows your share of the talking and nudges you when it is off.', 'Talk time off.');
+ toggle(askField, 'meetAsk', 'Ask about the call on. The field shows on Call Coach during your next recorded call.', 'Ask about the call off.');
+ toggle(talk, 'meetTalk', 'Talk time on. Call Coach nudges you when your share of the talking is off.', 'Talk time off.');
  place.addEventListener('change', async () => { await chrome.storage.local.set({ meetCoachPlace: place.value }); say(place.value === 'side' ? 'Call Coach opens in the side panel with your first click on a call.' : 'Call Coach shows on the Meet call.', true); });
  language.addEventListener('change', () => chrome.storage.local.set({ meetLanguage: language.value }));
  const settingsKey = keyForm($('settings-key'), say);
@@ -126,9 +127,9 @@
   const playbooks = playbooksOk();
   $('setup').hidden = keyOk && playbooks;
   for (const [id, done] of [['step-key', keyOk], ['step-playbooks', playbooks]]) { const step = $(id); step.dataset.done = String(done); step.querySelector('.num').textContent = done ? '✓' : id === 'step-key' ? '1' : '2'; step.querySelector('.done-note').hidden = !done; }
-  record.checked = settings.meetRecord === true && keyOk; shots.checked = settings.meetShots !== false; checklist.checked = settings.meetChecklist !== false; suggestions.checked = settings.meetSuggest !== false; talk.checked = settings.meetTalk !== false;
+  record.checked = settings.meetRecord === true && keyOk; shots.checked = settings.meetShots !== false; checklist.checked = settings.meetChecklist !== false; suggestions.checked = settings.meetSuggest !== false; talk.checked = settings.meetTalk !== false; askField.checked = settings.meetAsk !== false;
   place.value = settings.meetCoachPlace === 'page' ? 'page' : 'side';
-  record.disabled = shots.disabled = checklist.disabled = suggestions.disabled = talk.disabled = place.disabled = language.disabled = false;
+  record.disabled = shots.disabled = checklist.disabled = suggestions.disabled = talk.disabled = askField.disabled = place.disabled = language.disabled = false;
   language.value = settings.meetLanguage || '';
   $('meet-key-hint').textContent = keyOk ? '••••' + settings.aiKeys.gateway.slice(-4) : 'Not set';
   $('meet-key-change').textContent = keyOk ? 'Change key' : 'Add key';

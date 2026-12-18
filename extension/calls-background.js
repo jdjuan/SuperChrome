@@ -242,7 +242,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  const cleanPurpose = text => String(text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
  // What the Meet tab draws: the playbook, its checklist, the promises heard so far and the suggestion on show.
  async function coachState(call, types) {
-  const { meetSuggest, meetChecklist, meetTalk, meetCoachPlace } = await chrome.storage.local.get({ meetSuggest: true, meetChecklist: true, meetTalk: true, meetCoachPlace: 'side' });
+  const { meetSuggest, meetChecklist, meetTalk, meetCoachPlace, meetAsk } = await chrome.storage.local.get({ meetSuggest: true, meetChecklist: true, meetTalk: true, meetCoachPlace: 'side', meetAsk: true });
   const coach = call.coach || coachFor(P.generic(types), 'default'), all = call.suggestions || [], last = all.length - 1;
   // Talk time: your share so far and lately, and a nudge when it is outside what fits this kind of call.
   const range = P.talkRange(P.find(types, coach.type)), stats = meetTalk !== false ? T.talk(call) : null;
@@ -250,7 +250,8 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    cues: meetSuggest !== false, checklist: meetChecklist !== false, type: coach.type, source: coach.source, types: types.map(t => t.name), generic: P.generic(types).name, purpose: coach.purpose || '',
    place: meetCoachPlace === 'page' ? 'page' : 'side', talk: meetTalk !== false ? { ...(stats || {}), range, cue: G.talkCue(stats, range) } : null,
    plannedMin: coach.plannedMin || 0, items: coach.items || [], followups: coach.followups || [], side: await sideShowsFor(call),
-   cue: meetSuggest !== false && last >= 0 && all[last].used == null && all[last].rating == null ? { i: last, ...all[last] } : null
+   ask: meetAsk !== false, answer: meetAsk !== false ? (call.asks || []).at(-1) || null : null,
+   cue: meetSuggest !== false && last >= 0 && all[last].used == null && all[last].rating == null && !all[last].moot ? { i: last, ...all[last] } : null
   };
  }
  async function pushCoach(call, types) {
@@ -276,6 +277,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    // The AI looks for a playbook only while none was picked and you did not say what the call is about.
    const wantType = !call.coach.purpose && (source === 'default' || (source === 'ai' && Date.now() - call.startedAt < AI_MAY_REPICK_MS));
    let answer;
+   const checkedAt = Date.now();
    try {
     const response = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
      method: 'POST', headers: { authorization: 'Bearer ' + aiKeys.gateway, 'content-type': 'application/json' },
@@ -284,7 +286,10 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     if (!response.ok) return; // a missed check is fine; the next one comes in a minute
     answer = (await response.json())?.choices?.[0]?.message?.content;
    } catch { return; }
-   const { show, urgent, type, covered, followups } = G.parse(answer, call);
+   const { show, urgent, type, covered, followups, asked, answered } = G.parse(answer, call);
+   // The suggestion the model read as on screen: asked by you, it leaves the screen as used; answered by the other
+   // person first, it leaves without counting as used. One that had already expired or been closed is left alone.
+   const shownBefore = G.visible(call, checkedAt), onScreen = shownBefore ? call.suggestions.length - 1 : -1;
    const picked = wantType && type ? P.find(types, type) : null;
    let shown = false;
    const updated = await updateCall(callId, c => {
@@ -294,8 +299,12 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     if (meetChecklist !== false && coach.type === seen) coach = { ...coach, items: coach.items.map(i => (!i.done && !i.skipped && i.by !== 'you' && covered.includes(i.id) ? { ...i, done: true, by: 'ai', t } : i)) };
     if (followups) coach = { ...coach, followups };
     if (picked && !coach.purpose && P.norm(picked.name) !== P.norm(P.generic(types).name) && (coach.source === 'default' || coach.source === 'ai') && P.norm(picked.name) !== P.norm(coach.type)) coach = coachFor(picked, 'ai', coach);
-    shown = !!show && meetSuggest !== false && G.paced(c, urgent, t);
-    return { suggestWords: total, coach, playbook: coach.type, ...(shown && { suggestions: [...(c.suggestions || []), { t, ...show, ...(urgent && { urgent: true }) }] }) };
+    let suggestions = c.suggestions || [];
+    const open = suggestions[onScreen];
+    if ((asked || answered) && open && onScreen === suggestions.length - 1 && open.used == null && open.rating == null && !open.moot) suggestions = suggestions.map((s, i) => (i === onScreen ? (asked ? { ...s, used: true, by: 'ai', at: t } : { ...s, moot: true, at: t }) : s));
+    shown = !!show && meetSuggest !== false && G.paced({ ...c, suggestions }, urgent, t);
+    if (shown) suggestions = [...suggestions, { t, ...show, ...(urgent && { urgent: true }) }];
+    return { suggestWords: total, coach, playbook: coach.type, ...(suggestions !== c.suggestions && { suggestions }) };
    });
    await pushCoach(updated, types);
   } finally { suggesting.delete(callId); }
@@ -336,6 +345,39 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   }
   await pushCoach(updated, types);
   return { ok: !!updated, state: updated ? await coachState(updated, types) : null };
+ }
+
+ // Ask about this call: your question, answered from the transcript so far. It is kept with the call at once, in the
+ // order asked (from the Meet page or the side panel), and its answer fills in when it comes: the panel shows the
+ // last question asked, waiting or answered, until you close it.
+ const ASKS_KEPT = 40, NO_ANSWER = 'No answer this time. Try again.';
+ const askId = message => String(message.id || '').slice(0, 64) || crypto.randomUUID();
+ async function coachAsk(message) {
+  const question = String(message.question || '').replace(/\s+/g, ' ').trim().slice(0, G.MAX_QUESTION), id = askId(message);
+  const { meetAsk, aiKeys = {}, meetSelfName = '' } = await chrome.storage.local.get({ meetAsk: true, aiKeys: {}, meetSelfName: '' });
+  let call = await S.get('calls', message.callId);
+  if (!question || meetAsk === false || !aiKeys.gateway || !call || call.status !== 'recording') return { ok: false, error: !aiKeys.gateway ? 'Add your AI key in Calls settings first.' : 'This call is not being recorded.' };
+  const types = await playbooks(), type = P.find(types, call.coach?.type);
+  const asked = await updateCall(message.callId, c => ({ asks: [...(c.asks || []), { id, t: Date.now() - c.startedAt, q: question, pending: true }].slice(-ASKS_KEPT) }));
+  if (asked) { call = asked; pushCoach(asked, types).catch(() => {}); }
+  if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
+  let answer = '';
+  try {
+   const response = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
+    method: 'POST', headers: { authorization: 'Bearer ' + aiKeys.gateway, 'content-type': 'application/json' },
+    body: JSON.stringify(G.ask({ ...call, asks: (call.asks || []).filter(a => a.a) }, T, question, { playbook: type ? P.forModel([type]) : '' }))
+   });
+   if (response.ok) answer = G.answerOf((await response.json())?.choices?.[0]?.message?.content);
+  } catch { /* offline */ }
+  const updated = await updateCall(message.callId, c => ({ asks: (c.asks || []).map(a => { if (a.id !== id) return a; const { pending, ...rest } = a; return answer ? { ...rest, a: answer } : { ...rest, error: NO_ANSWER }; }) }));
+  await pushCoach(updated, types);
+  return { ok: !!answer, ...(!answer && { error: NO_ANSWER }), state: updated ? await coachState(updated, types) : null };
+ }
+ // Closing an answer on the panel (or the question still waiting for one): it stays with the call, marked as closed.
+ async function coachAskClose(message) {
+  const updated = await updateCall(message.callId, c => ({ asks: (c.asks || []).map((a, i, all) => ((message.id ? a.id === message.id : i === all.length - 1) ? { ...a, closed: true } : a)) }));
+  await pushCoach(updated);
+  return { ok: !!updated, state: updated ? await coachState(updated, await playbooks()) : null };
  }
 
  async function end(callId) {
@@ -500,6 +542,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
   async meetCoachGet(message) { const call = await S.get('calls', message.callId); return call ? { ok: true, state: await coachState(call, await playbooks()) } : { ok: false }; },
   async meetCoachSet(message) { return coachSet(message); },
+  async meetCoachAsk(message) { return message.close ? coachAskClose(message) : coachAsk(message); },
   // Opening the side panel needs your click: this runs straight from the click on the panel's button.
   async meetCoachSide(message, sender) { await chrome.sidePanel.open({ windowId: sender.tab.windowId }); return { ok: true }; },
   // The side panel (an extension page) asks which call is on, and does what the panel on the Meet page does.
@@ -510,6 +553,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   },
   async coachGet(message) { return handlers.meetCoachGet(message); },
   async coachSet(message) { return coachSet(message); },
+  async coachAsk(message) { return message.close ? coachAskClose(message) : coachAsk(message); },
   // Rating a suggestion afterwards, on the Calls page.
   async callRate(message) {
    const updated = await updateCall(message.callId, c => ({ suggestions: (c.suggestions || []).map((s, i) => (i === message.i ? rated(s, message) : s)) }));
