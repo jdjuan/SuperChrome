@@ -251,7 +251,13 @@ Use only what was said in the transcript, the playbook and the facts given; neve
 number, a date or a promise. When the transcript does not say it, say so in one sentence and, if useful, suggest the
 one question that would find out. When you rely on something said, put its time from the transcript in square
 brackets right after it, like [12:40]. When asked what to ask or say next, give one or two concrete lines in the
-language spoken in the call. Otherwise answer in the language of the question. No preamble, no lists, no markdown.`;
+language spoken in the call. Otherwise answer in the language of the question. No preamble, no lists, no headings.
+
+Make the answer easy to scan at a glance: put the few words that carry the answer in **double asterisks**, the
+only markdown you use. Bold the anchors, not whole sentences: the direct answer (a name, number, date, decision,
+yes or no), the key condition or contrast, and the line to say when you give one. Bold the core of a phrase, not
+its descriptors, like **su socio** decide or **1,5 millones** al mes. Two to four bold spans in an answer, about
+one per sentence and some sentences none; never more than a quarter of the words. Never bold a time in brackets.`;
  const MAX_QUESTION = 300;
  function ask(call, T, question, options = {}) {
   const coach = call.coach || {}, about = String(coach.about || '').trim();
@@ -275,7 +281,8 @@ language spoken in the call. Otherwise answer in the language of the question. N
   ].join('\n\n');
   return { model: MODEL, max_tokens: 400, temperature: 0.2, messages: [{ role: 'system', content: ASK_SYSTEM }, { role: 'user', content: user }] };
  }
- const answerOf = content => String(content || '').replace(/\*\*/g, '').replace(/\s+\n/g, '\n').trim().slice(0, 1200);
+ // Keeps **bold** (the answer's anchors) and drops any other markdown emphasis or heading marks.
+ const answerOf = content => String(content || '').replace(/^#+\s*/gm, '').replace(/(^|[^*])\*(?!\*)([^*\n]+)\*(?!\*)/g, '$1$2').replace(/\s+\n/g, '\n').trim().slice(0, 1200);
 
  globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, ASK_SYSTEM, MAX_QUESTION, ON_SCREEN_MS, visible, transcriptOf, due, request, parse, paced, talkCue, ask, answerOf, KINDS };
 })();

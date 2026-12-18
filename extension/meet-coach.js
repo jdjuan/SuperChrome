@@ -35,6 +35,7 @@
   .answer .q{margin:0 0 3px;font-size:11.5px;font-weight:650;color:var(--sc-muted,#526078);overflow-wrap:anywhere}
   .answer .a{margin:0;font-size:13px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
   .answer[data-busy] .a,.answer[data-error] .a{color:var(--sc-muted,#526078)}
+  .answer .a strong{font-weight:700;color:inherit}
   .answer .ts{padding:0 5px;border-radius:5px;background:var(--q);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
   .answer button.close{top:2px;right:2px}
   form{flex:none;display:flex;align-items:center;gap:4px;margin:0;padding:3px 3px 3px 10px;border:1px solid var(--line);border-radius:10px}
@@ -183,9 +184,14 @@
   }
  }
 
- // An answer, with the times it quotes ([12:40]) set apart.
+ // An answer, with its key words in bold and the times it quotes ([12:40]) set apart.
  function answerText(node, text) {
-  node.replaceChildren(...String(text || '').split(/(\[\d{1,2}:\d{2}(?::\d{2})?\])/).filter(Boolean).map(part => (/^\[\d/.test(part) ? el('span', 'ts', part.slice(1, -1)) : document.createTextNode(part))));
+  const times = part => part.split(/(\[\d{1,2}:\d{2}(?::\d{2})?\])/).filter(Boolean).map(bit => (/^\[\d/.test(bit) ? el('span', 'ts', bit.slice(1, -1)) : document.createTextNode(bit)));
+  // **words** are the answer's anchors, in bold so it reads at a glance.
+  node.replaceChildren(...String(text || '').split(/(\*\*[^*\n]+?\*\*)/).filter(Boolean).flatMap(part => {
+   if (!/^\*\*[^*]/.test(part) || !part.endsWith('**')) return times(part.replace(/\*\*/g, ''));
+   const strong = el('strong'); strong.append(...times(part.slice(2, -2))); return [strong];
+  }));
  }
 
  function render() {

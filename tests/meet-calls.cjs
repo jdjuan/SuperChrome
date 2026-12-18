@@ -331,13 +331,14 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // Ask about this call: answered from the transcript, only the last answer is on show, and it can be closed.
  chatAnswer = '**Su socio** decide [01:30].';
  let asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', question: '  ¿Quién   decide? ' });
- assert.deepEqual(plain([asked.state.ask, asked.state.answer.id, asked.state.answer.q, asked.state.answer.a, asked.state.answer.pending]), [true, 'q1', '¿Quién decide?', 'Su socio decide [01:30].', null]);
+ assert.deepEqual(plain([asked.state.ask, asked.state.answer.id, asked.state.answer.q, asked.state.answer.a, asked.state.answer.pending]), [true, 'q1', '¿Quién decide?', '**Su socio** decide [01:30].', null]);
  assert.ok(tabMessages.some(m => m.state?.answer?.id === 'q1' && m.state.answer.pending), 'the question shows as waiting at once');
- const askSent = chats.at(-1).body; assert.equal(askSent.model, G.MODEL); assert.match(askSent.messages[0].content, /square\nbrackets/);
+ const askSent = chats.at(-1).body; assert.equal(askSent.model, G.MODEL); assert.match(askSent.messages[0].content, /square\nbrackets/); assert.match(askSent.messages[0].content, /\*\*double asterisks\*\*/); assert.doesNotMatch(askSent.messages[0].content, /no markdown/);
+ assert.equal(G.answerOf('## *Sí*, **Ana** decide [02:10].'), 'Sí, **Ana** decide [02:10].', 'keeps bold, drops other markdown');
  assert.match(askSent.messages[1].content, /The user's question:\n¿Quién decide\?$/); assert.match(askSent.messages[1].content, /Patricia Gómez: hola soy Patricia/); assert.match(askSent.messages[1].content, /## Playbook: Sales/);
  chatAnswer = 'Nada aún.';
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', question: 'Y el precio?' });
- assert.equal(asked.state.answer.a, 'Nada aún.'); assert.match(chats.at(-1).body.messages[1].content, /earlier questions in this call:\nQ: ¿Quién decide\?\nA: Su socio/);
+ assert.equal(asked.state.answer.a, 'Nada aún.'); assert.match(chats.at(-1).body.messages[1].content, /earlier questions in this call:\nQ: ¿Quién decide\?\nA: \*\*Su socio\*\*/);
  assert.equal(db.calls.get('call-3').asks.length, 2, 'every question stays with the call');
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', close: true });
  assert.equal(asked.state.answer.closed, undefined, 'closing one question leaves a later one alone'); assert.equal(db.calls.get('call-3').asks[0].closed, true);
@@ -574,9 +575,10 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.equal(q('form input').value, ''); assert.equal(q('.answer').hidden, false); assert.equal(q('.answer .q').textContent, '¿Qué dijo del presupuesto?'); assert.equal(q('.answer .a').textContent, 'Looking through the call…');
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', pending: true } } });
   assert.equal(q('.answer .a').textContent, 'Looking through the call…', 'waiting, from the background');
-  reply({ ok: true, state: { ...panelState, cue: null, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', a: 'Unos 1,5 millones [12:40], y decide finanzas [14:05].' } } });
+  reply({ ok: true, state: { ...panelState, cue: null, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', a: 'Unos **1,5 millones** [12:40], y decide **finanzas** [14:05].' } } });
   await settle();
   assert.equal(q('.answer .a').textContent, 'Unos 1,5 millones 12:40, y decide finanzas 14:05.'); assert.deepEqual(all('.answer .ts').map(t => t.textContent), ['12:40', '14:05']);
+  assert.deepEqual(all('.answer .a strong').map(t => t.textContent), ['1,5 millones', 'finanzas'], 'key words in bold, with no asterisks left');
   q('.answer button.close').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, close: true }); assert.equal(q('.answer').hidden, true);
   assert.equal(q('.ask').hidden, false, 'the field stays open');

@@ -157,7 +157,7 @@
   if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
   if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${answerOf(s) ? ` (${answerOf(s)})` : ''}${s.note ? ': ' + s.note : ''}`));
   const asked = (call.asks || []).filter(a => a.a);
-  if (asked.length) lines.push('Asked about the call:', ...asked.map(a => `- [${clock(a.t)}] ${a.q}: ${a.a}`));
+  if (asked.length) lines.push('Asked about the call:', ...asked.map(a => `- [${clock(a.t)}] ${a.q}: ${String(a.a).replace(/\*\*/g, '')}`));
   return lines.join('\n');
  }
 
