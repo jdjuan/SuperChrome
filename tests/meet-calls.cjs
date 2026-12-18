@@ -74,14 +74,14 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  const handlers = [], requests = [], notices = [], removedListeners = [], tabMessages = [], badges = [], runtimeMessages = [], connects = [], sideOpened = [];
  let answer = () => said(['speaker_0', 0, 'Hola.']);
  const context = {
-  console, Blob, atob, btoa, structuredClone, setTimeout, setInterval: () => 0, crypto: { randomUUID: () => 'call-1' },
+  console, Blob, atob, btoa, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, crypto: { randomUUID: () => 'call-1' },
   importScripts: () => { context.SuperChromeCalls = store; context.SuperChromeCallText = T; vm.runInContext(read('calls-playbooks.js'), context); vm.runInContext(read('calls-suggest.js'), context); },
   fetch: async (url, options) => {
    if (String(url).startsWith('chrome-extension://')) return { ok: false, text: async () => '' }; // no private playbooks file
    if (String(url).endsWith('/v1/chat/completions')) { chats.push({ url, body: JSON.parse(options.body) }); return { ok: true, json: async () => ({ choices: [{ message: { content: chatAnswer } }] }) }; }
    const body = JSON.parse(options.body);
    requests.push({ url, headers: options.headers, body, audio: Buffer.from(body.audio, 'base64').toString() });
-   const result = answer(requests.at(-1));
+   const result = await answer(requests.at(-1));
    return result.status ? { ok: false, status: result.status, json: async () => ({ error: { message: 'nope' } }) } : { ok: true, json: async () => result };
   },
   chrome: {
@@ -97,6 +97,8 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  vm.createContext(context); vm.runInContext(read('calls-background.js'), context);
  const ask = (message, sender = { tab: { id: 7 } }) => new Promise(r => handlers[0](message, sender, r));
  const audio = text => Buffer.from(text).toString('base64');
+ // As if a minute passed since the last suggestion check (the check runs at most once a minute).
+ const checkNow = id => { const c = db.calls.get(id); if (c) db.calls.set(id, { ...c, suggestedAt: 0 }); return context.SuperChromeCallsBackground.suggest(id); };
  const piece = (track, seg, n, final, text, extra = {}) => ask({ type: 'meetPiece', callId: extra.callId || 'call-1', track, seg, n, startMs: extra.startMs || 0, voicedMs: extra.voicedMs ?? 5000, final, mime: 'audio/webm', data: audio(text), micSeconds: extra.micSeconds || [], people: extra.people || [], selfName: extra.selfName || '' });
 
  assert.equal(handlers[0]({ type: 'meetStart' }, {}, () => {}), undefined, 'page messages must come from a tab');
@@ -198,13 +200,13 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  const live = db.calls.get('call-2');
  db.calls.set('call-2', { ...live, startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'queremos empezar pronto con las redes '.repeat(12) }], defaultNames: { 'p0:speaker_1': 'Patricia Gómez' }, people: ['Patricia Gómez'] });
  chatAnswer = 'Sure: {"playbook":"Sales","suggest":true,"kind":"clarify","text":"Pregunta qué fecha es pronto para ellos","why":"Dijo pronto sin fecha","confidence":0.9}';
- await context.SuperChromeCallsBackground.suggest('call-2');
+ await checkNow('call-2');
  assert.equal(chats.length, 1); assert.equal(chats[0].body.model, 'anthropic/claude-haiku-5.5');
  assert.match(chats[0].body.messages[1].content, /Playbook: Sales/); assert.match(chats[0].body.messages[1].content, /Patricia Gómez: queremos/);
  call = db.calls.get('call-2');
  assert.equal(call.playbook, 'Sales'); assert.deepEqual(plain(call.suggestions.map(x => [x.kind, x.text])), [['clarify', 'Pregunta qué fecha es pronto para ellos']]);
  assert.equal(tabMessages.at(-1).type, 'meetCoach'); assert.equal(tabMessages.at(-1).state.cue.text, 'Pregunta qué fecha es pronto para ellos');
- await context.SuperChromeCallsBackground.suggest('call-2');
+ await checkNow('call-2');
  assert.equal(chats.length, 1, 'nothing new said: no second check');
  // The model's answer: nothing unless it is confident and new.
  assert.equal(G.parse('{"suggest":false}', call).show, null);
@@ -264,7 +266,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(coach.cues, true); assert.equal(coach.cue, null); assert.equal(coach.ask, true);
  db.calls.set('call-3', { ...call, startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'hola soy Patricia y ya probamos una agencia que no funcionó, le pregunto a mi socio '.repeat(8) }], defaultNames: { 'p0:speaker_1': 'Patricia Gómez' } });
  chatAnswer = '{"call_type":"Job interview","about":"First sales call with Patricia about her social media","covered":["c2","c9"],"followups":[{"who":"Patricia","what":"Ask her partner","when":null},{"who":"me","what":"Send the sample","when":"today"}],"suggest":true,"kind":"ask","text":"Pregunta cuándo le responde su socio","why":"A promise without a date","confidence":0.9}';
- await context.SuperChromeCallsBackground.suggest('call-3');
+ await checkNow('call-3');
  const sent = chats.at(-1).body.messages[1].content;
  assert.match(sent, /This call's playbook: Sales \(chosen/); assert.match(sent, /still open[^\n]*\n- c1 \[Open\] Introduce yourself\n- c2 \[Discover\] What they tried before/); assert.match(sent, /Planned length: 45 minutes \(40 minutes left\)/); assert.match(sent, /Follow-ups so far \(keep their wording\):\n\(none\)/);
  assert.doesNotMatch(sent, /- \[Open\] Introduce yourself\n- \[Discover\]/, 'the playbook text is sent without its checklist');
@@ -278,7 +280,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // The AI keeps its guess of what the call is about, and the next check reads it.
  db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0 });
  chatAnswer = '{"covered":[],"followups":[],"about":null,"suggest":false}';
- await context.SuperChromeCallsBackground.suggest('call-3');
+ await checkNow('call-3');
  assert.match(chats.at(-1).body.messages[1].content, /seems to be about \(your guess so far\):\nFirst sales call with Patricia/);
  assert.equal(db.calls.get('call-3').coach.about, 'First sales call with Patricia about her social media', 'no new guess keeps the old one');
  assert.match(T.coachText({ coach: { type: 'Sales', about: 'Sales call with Patricia', items: [{ text: 'A', done: true }, { text: 'B' }] } }), /About this call: Sales call with Patricia\nKind of call: Sales\nChecklist: 1 of 2 covered\. Not covered: B\./);
@@ -312,7 +314,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0, suggestions: [...db.calls.get('call-3').suggestions, { t: Date.now() - db.calls.get('call-3').startedAt - 60000, kind: 'ask', text: 'Pregunta quién decide', why: '' }] });
  assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.cue.text, 'Pregunta quién decide');
  chatAnswer = '{"covered":[],"followups":[],"asked":true,"suggest":false}';
- await context.SuperChromeCallsBackground.suggest('call-3');
+ await checkNow('call-3');
  assert.match(chats.at(-1).body.messages[1].content, /On screen now \(answer "asked" about this one\):\n\[\d\d:\d\d\] ask: Pregunta quién decide/);
  assert.deepEqual(plain([db.calls.get('call-3').suggestions.at(-1).used, db.calls.get('call-3').suggestions.at(-1).by]), [true, 'ai']);
  assert.equal(tabMessages.at(-1).state.cue, null, 'asked: it leaves the screen');
@@ -321,12 +323,12 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // Answered by the other person first: it leaves the screen, without counting as used. An expired one is left alone.
  db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0, suggestions: [...db.calls.get('call-3').suggestions, { t: Date.now() - db.calls.get('call-3').startedAt - 30000, kind: 'ask', text: 'Pregunta el plazo', why: '' }] });
  chatAnswer = '{"covered":[],"followups":[],"asked":false,"answered":true,"suggest":false}';
- await context.SuperChromeCallsBackground.suggest('call-3');
+ await checkNow('call-3');
  assert.deepEqual(plain([db.calls.get('call-3').suggestions.at(-1).used, db.calls.get('call-3').suggestions.at(-1).moot]), [null, true]); assert.equal(tabMessages.at(-1).state.cue, null);
  assert.match(G.request({ startedAt: 0, turns: [], suggestions: [{ t: 0, kind: 'ask', text: 'X', moot: true }] }, T, {}).messages[1].content, /ask: X \(the user: answered without asking\)/);
  db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0, suggestions: [...db.calls.get('call-3').suggestions, { t: Date.now() - db.calls.get('call-3').startedAt - 5 * 60000, kind: 'ask', text: 'Vieja', why: '' }] });
  chatAnswer = '{"covered":[],"followups":[],"asked":true,"suggest":false}';
- await context.SuperChromeCallsBackground.suggest('call-3');
+ await checkNow('call-3');
  assert.equal(db.calls.get('call-3').suggestions.at(-1).used, undefined, 'an expired suggestion is never counted as asked');
  // Ask about this call: answered from the transcript, only the last answer is on show, and it can be closed.
  chatAnswer = '**Su socio** decide [01:30].';
@@ -334,7 +336,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.deepEqual(plain([asked.state.ask, asked.state.answer.id, asked.state.answer.q, asked.state.answer.a, asked.state.answer.pending]), [true, 'q1', '¿Quién decide?', '**Su socio** decide [01:30].', null]);
  assert.ok(tabMessages.some(m => m.state?.answer?.id === 'q1' && m.state.answer.pending), 'the question shows as waiting at once');
  const askSent = chats.at(-1).body; assert.equal(askSent.model, G.MODEL); assert.match(askSent.messages[0].content, /square\nbrackets/); assert.match(askSent.messages[0].content, /\*\*double asterisks\*\*/); assert.doesNotMatch(askSent.messages[0].content, /no markdown/);
- assert.equal(G.answerOf('## *Sí*, **Ana** decide [02:10].'), 'Sí, **Ana** decide [02:10].', 'keeps bold, drops other markdown');
+ assert.equal(G.answerOf('## *Sí*, **Ana** decide [02:10].'), 'Sí, **Ana** decide [02:10].', 'keeps bold, drops other markdown'); assert.equal(G.answerOf('Son 2 * 3 * 4, pedido #312.'), 'Son 2 * 3 * 4, pedido #312.', 'literal stars and numbers stay');
  assert.match(askSent.messages[1].content, /The user's question:\n¿Quién decide\?$/); assert.match(askSent.messages[1].content, /Patricia Gómez: hola soy Patricia/); assert.match(askSent.messages[1].content, /## Playbook: Sales/);
  chatAnswer = 'Nada aún.';
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', question: 'Y el precio?' });
@@ -349,6 +351,24 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(requests.length, heardBefore + 1, 'the newest part is transcribed first'); assert.equal(db.parts.get('call-3|part|90').status, 'done');
  assert.match(chats.filter(c => /The user's question:\n¿Cuánto dijo\?/.test(c.body.messages[1]?.content || '')).at(-1).body.messages[1].content, /dos millones/, 'the answer sees what was said seconds ago');
  db.calls.set('call-3', { ...db.calls.get('call-3'), asks: db.calls.get('call-3').asks.filter(a => a.id !== 'q-now') });
+ // A part already being transcribed when you ask: the answer waits only for it, not for the whole 15 seconds.
+ answer = () => new Promise(resolve => setTimeout(() => resolve(said(['speaker_0', 1, 'Firmamos el jueves.'])), 60));
+ await piece('part', 91, 0, true, 'slow-part', { callId: 'call-3' });
+ let askStarted = Date.now(); chatAnswer = 'El **jueves**.';
+ asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q-slow', question: '¿Cuándo firman?' });
+ assert.ok(Date.now() - askStarted < 3000, 'no long wait once the part is in'); assert.equal(asked.state.answer.a, 'El **jueves**.');
+ assert.match(chats.at(-1).body.messages[1].content, /Firmamos el jueves/);
+ // Discarded while the last part is transcribed: nothing of it is sent to the AI.
+ const keep3 = structuredClone(db.calls.get('call-3')), parts3 = [...db.parts].filter(([, v]) => v.callId === 'call-3');
+ db.parts.set('call-3|part|92', { key: 'call-3|part|92', callId: 'call-3', track: 'part', seg: 92, startMs: 0, voicedMs: 5000, status: 'pending', done: true });
+ db.pieces.set('call-3|part|92|0', { key: 'call-3|part|92|0', callId: 'call-3', track: 'part', seg: 92, n: 0, blob: new Blob(['gone']) });
+ answer = () => { db.calls.delete('call-3'); return said(['speaker_0', 1, 'Secreto.']); };
+ const chatsBefore = chats.length;
+ asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q-gone', question: '¿Algo?' });
+ assert.equal(asked.ok, false); assert.equal(chats.length, chatsBefore, 'a discarded call never reaches the AI');
+ db.calls.set('call-3', keep3); for (const [k] of db.parts) if (k.startsWith('call-3|part|9')) db.parts.delete(k); for (const [k, v] of parts3) if (!k.startsWith('call-3|part|9')) db.parts.set(k, v);
+ db.calls.set('call-3', { ...db.calls.get('call-3'), asks: db.calls.get('call-3').asks.filter(a => a.id !== 'q-slow') });
+ answer = () => said(['speaker_0', 0, 'Hola.']);
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', close: true });
  assert.equal(asked.state.answer.closed, undefined, 'closing one question leaves a later one alone'); assert.equal(db.calls.get('call-3').asks[0].closed, true);
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', close: true });
@@ -370,7 +390,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(db.calls.get('call-5').coach.type, 'Training or presentation'); assert.equal(db.calls.get('call-5').coach.source, 'title', 'a title hint still picks the kind of call, quietly');
  db.calls.set('call-5', { ...db.calls.get('call-5'), startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'hoy les muestro cómo hacemos las llamadas de venta '.repeat(8) }] });
  chatAnswer = '{"covered":[],"followups":[],"suggest":false}';
- await context.SuperChromeCallsBackground.suggest('call-5');
+ await checkNow('call-5');
  assert.match(chats.at(-1).body.messages[1].content, /The user's recent calls:\n(- [^\n]*\n)*- \d{4}-\d\d-\d\d "Lead call" \(Sales\): First sales call with Patricia about her social media/);
  chatAnswer = 'Es una formación.';
  await ask({ type: 'meetCoachAsk', callId: 'call-5', question: '¿De qué va?' });
@@ -395,12 +415,12 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  await ask({ type: 'meetStart', title: 'Lead call', code: 'sug-gest-ion' });
  db.calls.set('call-2', { ...db.calls.get('call-2'), startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'queremos empezar pronto con las redes '.repeat(12) }] });
  const before = chats.length;
- await context.SuperChromeCallsBackground.suggest('call-2');
+ await checkNow('call-2');
  assert.equal(chats.length, before, 'suggestions off: no check');
  // An old "checklist off" no longer stops the AI from ticking: there is no such setting any more.
  storage.meetChecklist = false; delete storage.meetSuggest;
  chatAnswer = '{"covered":["c1"],"suggest":true,"kind":"ask","text":"Pregunta por su presupuesto","why":"","confidence":0.9}';
- await context.SuperChromeCallsBackground.suggest('call-2');
+ await checkNow('call-2');
  call = db.calls.get('call-2');
  assert.equal(chats.length, before + 1); assert.equal(call.coach.items[0].done, true); assert.equal(call.suggestions.length, 1);
  delete storage.meetChecklist;
@@ -593,13 +613,13 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, close: true }); assert.equal(q('.answer').hidden, true);
   assert.equal(q('.ask').hidden, false, 'the field stays open');
   // Closing a question while it waits closes that one: its answer does not come back.
-  q('form input').value = 'Primera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  q('form input').value = 'Primera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true })); await settle();
   const waitingId = sentToBg.at(-1).id, firstReply = reply;
   q('.answer button.close').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: waitingId, close: true }); assert.equal(q('.answer').hidden, true);
   firstReply({ ok: true, state: { ...panelState, cue: null, answer: { id: waitingId, t: 2, q: 'Primera', a: 'Respuesta', closed: true } } }); await settle();
   assert.equal(q('.answer').hidden, true, 'its answer does not come back');
-  q('form input').value = 'Otra'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  q('form input').value = 'Otra'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true })); await settle();
   reply({ ok: false, error: 'No answer this time. Try again.' }); await settle();
   assert.equal(q('.answer .a').textContent, 'No answer this time. Try again.'); assert.ok(q('.answer').hasAttribute('data-error'));
   // The Ask button again closes the field, and the answer on show with it.
@@ -614,7 +634,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   q('form input').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
   assert.equal(q('form input').value, ''); assert.equal(q('.ask').hidden, true); assert.equal(q('.cue').hidden, false);
   // Closing the box while a question waits closes that question too: the box does not come back by itself.
-  coach.toggleAsk(); q('form input').value = 'Espera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  coach.toggleAsk(); q('form input').value = 'Espera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true })); await settle();
   const pendingId = sentToBg.at(-1).id, pendingReply = reply;
   assert.equal(coach.toggleAsk(), false); assert.equal(q('.ask').hidden, true); assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: pendingId, close: true });
   pendingReply({ ok: true, state: { ...panelState, cue: null, answer: { id: pendingId, t: 3, q: 'Espera', a: 'Ya', closed: true } } }); await settle();
@@ -628,6 +648,21 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   // Asking switched off: no field, and the bar offers no Ask.
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, ask: false } });
   assert.equal(coach.canAsk(), false); coach.toggleAsk(); assert.equal(q('.ask').hidden, true);
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState } });
+  // Two questions while the recorder sends the last seconds: they reach the background in the order asked.
+  let flushes = 0; page.SuperChromeMeetRecorder = { flush: () => { flushes++; return new Promise(resolve => setTimeout(resolve, 30)); } };
+  coach.toggleAsk(); const sentBefore = sentToBg.length;
+  q('form input').value = 'Uno'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  q('form input').value = 'Dos'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  assert.equal(sentToBg.length, sentBefore, 'nothing leaves before the last seconds are sent');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.deepEqual(sentToBg.slice(sentBefore).map(m => m.question), ['Uno', 'Dos']); assert.equal(flushes, 2);
+  reply({ ok: true, state: { ...panelState, cue: null, answer: { id: sentToBg.at(-1).id, t: 4, q: 'Dos', a: 'Sí' } } }); await settle();
+  // Closed before it left: it is never asked.
+  q('form input').value = 'Tres'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true })); q('.answer button.close').click();
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(sentToBg.filter(m => m.question === 'Tres').length, 0, 'closed before it left: never asked');
+  delete page.SuperChromeMeetRecorder;
   coach.stop();
   assert.equal(page.document.querySelector('superchrome-call-coach'), null, 'gone when the recording stops'); assert.equal(coach.canAsk(), false);
   // Suggestions, asking and talk time all off: nothing at all. Talk time alone still shows its nudges.
@@ -655,7 +690,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
   assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
   assert.match(recorder, /SHOT_FIRST_MS = 2 \* 60 \* 1000, SHOT_EVERY_MS = 15 \* 60 \* 1000, SHOT_MAX = 5/, 'a few screenshots per call');
-  assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush \}/); assert.match(recorder, /clearInterval\(current.rotate\);\n  await rotate\(\);/, 'asking sends the part so far');
+  assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush \}/); assert.match(recorder, /current.flushing \?\?= /, 'questions asked together share one flush'); assert.match(recorder, /await current.rotating\?.catch/, 'a part ending at the end of the call is sent before the end');
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');
   const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };

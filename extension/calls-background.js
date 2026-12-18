@@ -215,6 +215,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   return { types: P.library(file, meetPlaybooks), lessons: P.lessons(file, meetPlaybooks) };
  }
  const playbooks = async () => (await library()).types;
+ const SUGGEST_EVERY_MS = 55 * 1000;
  const AI_MAY_REPICK_MS = 8 * 60 * 1000; // a playbook the AI picked can still change in the first minutes
  // source: where the playbook came from. 'default' (none yet), 'title' or 'ai'. You never pick one: Call Coach guesses
  // the kind of call, and what it is about ("about", the AI's guess from the conversation and your earlier calls).
@@ -252,7 +253,8 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    if (!call.coach) call = (await updateCall(callId, c => (c.coach ? {} : { coach: coachFor(P.generic(types), 'default') }))) || call; // a call from before Call Coach
    if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
    const { total, ready } = G.due(call);
-   if (!ready) return;
+   // Parts come every 30 seconds, the check at most once a minute (it reads the whole call each time).
+   if (!ready || Date.now() - (call.suggestedAt || 0) < SUGGEST_EVERY_MS) return;
    const seen = call.coach.type, source = call.coach.source;
    // The AI looks for a playbook only while none was picked and you did not say what the call is about.
    const wantType = source === 'default' || (source === 'ai' && Date.now() - call.startedAt < AI_MAY_REPICK_MS);
@@ -286,7 +288,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     if ((asked || answered) && open && onScreen === suggestions.length - 1 && open.used == null && open.rating == null && !open.moot) suggestions = suggestions.map((s, i) => (i === onScreen ? (asked ? { ...s, used: true, by: 'ai', at: t } : { ...s, moot: true, at: t }) : s));
     shown = !!show && G.paced({ ...c, suggestions }, urgent, t);
     if (shown) suggestions = [...suggestions, { t, ...show, ...(urgent && { urgent: true }) }];
-    return { suggestWords: total, coach, playbook: coach.type, ...(suggestions !== c.suggestions && { suggestions }) };
+    return { suggestWords: total, suggestedAt: checkedAt, coach, playbook: coach.type, ...(suggestions !== c.suggestions && { suggestions }) };
    });
    await pushCoach(updated, types);
   } finally { suggesting.delete(callId); }
@@ -325,10 +327,15 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  // Waits, at most maxMs, until every finished live part is transcribed into the call.
  async function caughtUp(callId, maxMs) {
   const until = Date.now() + maxMs;
+  const waitFor = run => { let timer; return Promise.race([run.catch(() => {}), new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, until - Date.now())); })]).finally(() => clearTimeout(timer)); };
+  let tried = false;
   while (Date.now() < until) {
+   const run = running.get(callId);
+   if (run) { await waitFor(run); continue; } // a run already going (it runs once more by itself if a part came meanwhile)
    const waiting = (await S.parts(callId)).some(p => p.track === 'part' && p.done && p.status === 'pending');
-   if (!waiting && !running.has(callId)) return;
-   await Promise.race([process(callId), new Promise(resolve => setTimeout(resolve, Math.max(0, until - Date.now())))]);
+   if (!waiting || tried) return; // tried once and still waiting: no key or out of credit, answer from what is there
+   tried = true;
+   await waitFor(process(callId));
   }
  }
  const askId = message => String(message.id || '').slice(0, 64) || crypto.randomUUID();
@@ -342,7 +349,8 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   if (asked) { call = asked; pushCoach(asked, types).catch(() => {}); }
   // The part the Meet page just sent (what was said seconds ago) is transcribed before the answer.
   await caughtUp(message.callId, CATCH_UP_MS);
-  call = (await S.get('calls', message.callId)) || call;
+  call = await S.get('calls', message.callId);
+  if (!call) return { ok: false, error: 'This call is not being recorded.' }; // discarded meanwhile: its words go nowhere
   if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
   let answer = '';
   try {

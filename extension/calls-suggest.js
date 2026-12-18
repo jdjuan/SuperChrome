@@ -282,7 +282,7 @@ one per sentence and some sentences none; never more than a quarter of the words
   return { model: MODEL, max_tokens: 400, temperature: 0.2, messages: [{ role: 'system', content: ASK_SYSTEM }, { role: 'user', content: user }] };
  }
  // Keeps **bold** (the answer's anchors) and drops any other markdown emphasis or heading marks.
- const answerOf = content => String(content || '').replace(/^#+\s*/gm, '').replace(/(^|[^*])\*(?!\*)([^*\n]+)\*(?!\*)/g, '$1$2').replace(/\s+\n/g, '\n').trim().slice(0, 1200);
+ const answerOf = content => String(content || '').replace(/^#{1,6}\s+/gm, '').replace(/(^|[\s(])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?=[\s.,;:!?)]|$)/g, '$1$2').replace(/\s+\n/g, '\n').trim().slice(0, 1200);
 
  globalThis.SuperChromeCallSuggest = { MODEL, SYSTEM, ASK_SYSTEM, MAX_QUESTION, ON_SCREEN_MS, visible, transcriptOf, due, request, parse, paced, talkCue, ask, answerOf, KINDS };
 })();

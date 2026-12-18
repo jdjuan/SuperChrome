@@ -285,13 +285,18 @@
   return current.rotating;
  }
  // Ask about the call: end the live part now and wait until the background has it, so it can be transcribed first.
- async function flush() {
+ // Questions asked together share one flush.
+ function flush() {
   const current = call;
-  if (!current || current.ending || Date.now() - current.partAt < FLUSH_MIN_MS) return;
-  clearInterval(current.rotate);
-  await rotate();
-  if (!current.ending) current.rotate = setInterval(rotate, PART_MS);
-  await current.part.queue;
+  if (!current || current.ending) return Promise.resolve();
+  current.flushing ??= (async () => {
+   if (Date.now() - current.partAt >= FLUSH_MIN_MS) {
+    clearInterval(current.rotate);
+    try { await rotate(); } finally { if (!current.ending) current.rotate = setInterval(rotate, PART_MS); }
+   } else if (current.rotating) await current.rotating;
+   await current.part.queue; // also a part still on its way from the last rotation
+  })().finally(() => { current.flushing = null; });
+  return current.flushing;
  }
  globalThis.SuperChromeMeetRecorder = { flush };
 
@@ -301,6 +306,7 @@
   current.ending = true;
   clearInterval(current.rotate);
   clearTimeout(current.shotTimer);
+  await current.rotating?.catch(() => {}); // a part ending right now reaches the background before the end
   ui?.stopped();
   globalThis.SuperChromeMeetCoach?.stop();
   await Promise.all([current.part.stop(), current.full.stop()]);
