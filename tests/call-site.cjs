@@ -49,7 +49,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../extension/m
 const scripts = manifest.content_scripts.find(c => c.js.includes('meet-recorder.js'));
 assert.ok(scripts.matches.includes('https://*.zoom.us/wc/*'));
 const at = name => scripts.js.indexOf(name);
-assert.ok(at('call-site.js') > -1 && at('call-site.js') < at('meet-coach.js') && at('call-site.js') < at('meet-coach-open.js') && at('call-site.js') < at('meet-recorder.js'));
+assert.ok(at('call-site.js') > -1 && at('call-site.js') < at('meet-coach.js') && at('call-site.js') < at('meet-recorder.js'));
 assert.ok(!scripts.all_frames, 'one recorder per tab: top frame only');
 assert.ok(manifest.content_scripts.some(c => c.js.includes('meet-audio-tap.js') && c.matches.includes('https://*.zoom.us/wc/*') && c.run_at === 'document_start'));
 console.log('PASS: call sites: Zoom web client code, in-call, mute, speakers, people and title; Meet unchanged; manifest loads call-site.js first on Meet and Zoom.');

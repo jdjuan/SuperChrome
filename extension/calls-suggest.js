@@ -6,7 +6,7 @@
  //  - what each person promised to do, and by when (follow-ups),
  //  - which playbook fits, while the call still has none,
  //  - whether there is ONE thing worth showing now: a question to ask, something to clarify, mention or confirm.
- // Most of the time there is nothing to show, and nothing is shown. What the user said the call is about (its purpose)
+ // Most of the time there is nothing to show, and nothing is shown. Its own guess of what the call is about
  // and how they answered earlier suggestions in this call go with every check.
  const MODEL = 'anthropic/claude-haiku-5.5';
  const MIN_WORDS = 60, NEW_WORDS = 25, MIN_CONFIDENCE = 0.7, MAX_TRANSCRIPT = 60000;
@@ -20,12 +20,14 @@
 Speaker names can be imperfect: "Other speaker" is anyone but the user. The user is marked "(the user)".
 The transcript is about a minute behind the conversation.
 
-The user may say in their own words what the call is about ("What the user says this call is about"). That is the
-purpose of the call, and it matters more than any playbook. A call on the general playbook (no specific one) has
-only two checklist items, the goal at the start and the next steps at the end: there your questions are what helps
-most, the ones that get the user what they came for.
+The user does not tell you what the call is about: work it out from the title, the people, the conversation and
+"The user's recent calls" (the kinds of calls they usually have, and what those were about). Your guess so far is
+"What this call seems to be about"; keep it, or improve it as the conversation makes it clearer. That purpose
+matters more than any playbook: your questions are what help most, the ones that get the user what they came for.
+A playbook's checklist is not a script: it lists points that often matter in that kind of call. Suggest one only
+when the conversation shows it is needed now, never because it is on the list. Most calls need none of them.
 
-You answer with five things.
+You answer with six things.
 
 1. "covered": ids of checklist items that are now clearly done in the transcript (the user did it, or the answer
 came up by itself). Only items listed as open. The order does not matter: tick an item whenever it happens, early
@@ -75,12 +77,10 @@ c. A follow-up without a date, made in the last two minutes, that the user needs
    for sharing a document, slides, a recording, an example or an invite, never for small things, and never for
    something that is happening now or later in this same call.
 d. A question the user asked that was never answered, if it still matters.
-e. Checklist timing. Items of the first stage belong in the first 3 minutes: if the user has not introduced
-   themselves to someone they have not met, or has not checked how much time there is, suggest the first one
-   missing. Never suggest asking what the call is for when its title already says it. If the user is explaining or
-   presenting while items about understanding the other person are open, suggest the most important one. When the
-   call is wrapping up, or little planned time is left while people still talk about the purpose of the call,
-   suggest the open closing items, once: next step with a date first.
+e. An open checklist point that the conversation clearly needs now, such as next steps with a date when many
+   things were discussed and the call is wrapping up with nothing agreed. Never suggest agreeing on the goal of the
+   call, introductions or checking the time when people already know why they are here and who is who; that is
+   the case in most calls.
 f. The other person has been explaining for several minutes while the user mostly listens (see "Talk time"):
    suggest one sharp question about what they are explaining, as in a, so the user has it ready for the next pause.
    In a training, a presentation or an onboarding this is what helps most: one good question every few minutes.
@@ -115,8 +115,12 @@ Write "text" (what the user may say or ask) in the language the people in the ca
 Spanish. At most 14 words, addressed to the user, starting with a verb. "why" is a short private note for the
 user, in English, at most 20 words.
 
+6. "about": what this call seems to be about, in English, at most 15 words: who it is with and what the user wants
+from it ("Weekly check-in with Ana on the Nodo Lab content plan"). Keep the earlier guess unless you learned more.
+Null while it is too early to tell.
+
 Reply with JSON only, no other text:
-{"language": "<language spoken>", "call_type": "<playbook name or null>", "covered": ["c1"], "followups": [{"who": "me", "what": "...", "when": null}], "asked": true or false, "answered": true or false, "suggest": true or false, "kind": "ask|clarify|mention|confirm", "text": "...", "why": "...", "urgent": true or false, "confidence": 0.0 to 1.0}`;
+{"language": "<language spoken>", "call_type": "<playbook name or null>", "covered": ["c1"], "followups": [{"who": "me", "what": "...", "when": null}], "asked": true or false, "answered": true or false, "about": "..." or null, "suggest": true or false, "kind": "ask|clarify|mention|confirm", "text": "...", "why": "...", "urgent": true or false, "confidence": 0.0 to 1.0}`;
 
  const words = text => (text.match(/\S+/g) || []).length;
  // The suggestion on the user's screen: the last one, unanswered, shown less than ON_SCREEN_MS ago.
@@ -151,7 +155,7 @@ Reply with JSON only, no other text:
  //            generic: the name of the general playbook, lessons: what the user's ratings of earlier suggestions taught,
  //            talk: the playbook's talk share [low, high] }
  function request(call, T, options = {}, now = Date.now()) {
-  const coach = call.coach || {}, items = coach.items || [], purpose = String(coach.purpose || '').trim();
+  const coach = call.coach || {}, items = coach.items || [], about = String(coach.about || '').trim();
   const earlier = (call.suggestions || []).map(s => `- [${T.clock(s.t)}] ${s.kind}: ${s.text}` + (answered(s) ? ` (the user: ${answered(s)})` : '')).join('\n') || '(none)';
   const open = items.filter(i => !i.done && !i.skipped).map(i => `- ${i.id} [${i.stage}] ${i.text}`).join('\n') || '(none)';
   const skipped = items.filter(i => i.skipped).map(i => `- [${i.stage}] ${i.text}`).join('\n');
@@ -171,8 +175,9 @@ Reply with JSON only, no other text:
    ...(talkLine ? [talkLine] : []),
    `This call's playbook: ${coach.type || 'none yet'}` + (options.generic && norm(coach.type) === norm(options.generic) ? ', the general one (no specific playbook)' : '') +
     (options.wantType ? ` (choose "call_type" from: ${(options.names || []).join(' | ') || 'none'})` : ' (chosen; answer "call_type" with the same name)'),
-   ...(purpose ? [`What the user says this call is about (their own words; the purpose of the call):\n${purpose}`] : []),
-   `Checklist, still open (answer "covered" with these ids):\n${open}`,
+   `What this call seems to be about (your guess so far):\n${about || '(no guess yet)'}`,
+   `The user's recent calls:\n${String(options.history || '').trim() || '(none yet)'}`,
+   `Checklist points, still open (answer "covered" with these ids; suggest one only when the conversation needs it):\n${open}`,
    `Checklist, already done:\n${done}`,
    ...(skipped ? [`Checklist, not needed in this call (the user said so: never tick or suggest these):\n${skipped}`] : []),
    `Follow-ups so far (keep their wording):\n${promised}`,
@@ -211,7 +216,7 @@ Reply with JSON only, no other text:
   return null;
  }
 
- const NOTHING = { show: null, urgent: false, type: null, covered: [], followups: null, asked: false, answered: false };
+ const NOTHING = { show: null, urgent: false, type: null, covered: [], followups: null, asked: false, answered: false, about: null };
  // The model's answer: what to show (or null), the playbook it picked, the items it ticks and the promises it heard.
  function parse(content, call) {
   const match = String(content || '').match(/\{[\s\S]*\}/);
@@ -231,12 +236,13 @@ Reply with JSON only, no other text:
    const who = String(f.who || '').trim().slice(0, 40), when = f.when == null || /^(null|none|unknown|n\/a)?$/i.test(String(f.when).trim()) ? '' : String(f.when).trim().slice(0, 40);
    return { who: self.test(who) ? 'You' : who || 'Someone', mine: self.test(who), what: String(f.what).trim().slice(0, 120), when };
   }).slice(0, 6) : null;
-  return { show, urgent: !!show && data.urgent === true, type, covered, followups, asked: data.asked === true, answered: data.asked !== true && data.answered === true };
+  const about = typeof data.about === 'string' && data.about.trim() && !/^(null|none|unknown)$/i.test(data.about.trim()) ? data.about.replace(/\s+/g, ' ').trim().slice(0, 160) : null;
+  return { show, urgent: !!show && data.urgent === true, type, covered, followups, asked: data.asked === true, answered: data.asked !== true && data.answered === true, about };
  }
 
  // ---- Ask about this call: a question the user types during the call, answered from the transcript so far ----
  const ASK_SYSTEM = `You help the user during a live video call they are in. They ask you a question about the call
-while it goes on. You get the call's title, the people, what the user said the call is about, its playbook, the
+while it goes on. You get the call's title, the people, a guess of what the call is about, its playbook, the user's recent calls, the
 promises heard so far and the transcript so far (about a minute behind the conversation). The user is marked
 "(the user)"; "Other speaker" is anyone else.
 
@@ -248,7 +254,7 @@ brackets right after it, like [12:40]. When asked what to ask or say next, give 
 language spoken in the call. Otherwise answer in the language of the question. No preamble, no lists, no markdown.`;
  const MAX_QUESTION = 300;
  function ask(call, T, question, options = {}) {
-  const coach = call.coach || {}, purpose = String(coach.purpose || '').trim();
+  const coach = call.coach || {}, about = String(coach.about || '').trim();
   const promised = (coach.followups || []).map(f => `- ${f.mine ? 'me' : f.who}: ${f.what} (${f.when || 'no date yet'})`).join('\n') || '(none)';
   const open = (coach.items || []).filter(i => !i.done && !i.skipped).map(i => `- ${i.text}`).join('\n') || '(none)';
   const earlier = (call.asks || []).slice(-4).map(a => `Q: ${a.q}\nA: ${a.a}`).join('\n\n');
@@ -257,7 +263,8 @@ language spoken in the call. Otherwise answer in the language of the question. N
    `Other people in the call: ${T.peopleOf(call).join(', ') || 'unknown'}`,
    `The user: ${T.selfOf(call) || 'unknown name'}`,
    `Time into the call: ${T.clock(Date.now() - call.startedAt)}`,
-   ...(purpose ? [`What the user says this call is about:\n${purpose}`] : []),
+   ...(about ? [`What this call seems to be about:\n${about}`] : []),
+   ...(String(options.history || '').trim() ? [`The user's recent calls:\n${String(options.history).trim()}`] : []),
    `This call's playbook: ${coach.type || 'none'}`,
    `What the playbook says is still open in this call:\n${open}`,
    `Promises so far:\n${promised}`,

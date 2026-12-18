@@ -156,7 +156,7 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 <div class="wrap">
 
 <section id="setup" class="card setup" aria-labelledby="setup-title" hidden>
-<h2 id="setup-title">Two steps and your calls are recorded</h2>
+<h2 id="setup-title">One step and your calls are recorded</h2>
 <p class="lead">SuperChrome records your Google Meet calls, writes the transcript with everyone's name, and coaches you while you talk.</p>
 <ol>
 <li id="step-key" data-done="false">
@@ -164,12 +164,6 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 <p class="todo">The call's audio is transcribed through Vercel AI Gateway with your own key: about $0.45 per hour of call. Create one at vercel.com, in AI Gateway, API Keys.</p>
 <div id="setup-key" class="todo"></div>
 <p class="done-note" hidden>Key saved. Calls are recorded when you join.</p>
-</li>
-<li id="step-playbooks" data-done="false">
-<div class="step-head"><span class="num">2</span><h3>Set up your call playbooks</h3></div>
-<p class="todo">A playbook tells Call Coach what one kind of call should cover: the points to get to, what to ask, your prices and answers. Let your AI write yours, or start with the built-in ones.</p>
-<div class="row todo"><button class="action primary copy-prompt" type="button">Copy prompt for your AI</button><button id="use-builtin" class="action" type="button">Start with the built-in ones</button></div>
-<p class="done-note" hidden>Playbooks ready. Change them any time in Playbooks.</p>
 </li>
 </ol>
 </section>
@@ -185,7 +179,7 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 <div class="stack">
 <div class="card hero">
 <h2>Let your AI write your playbooks</h2>
-<p class="lead">A playbook is what Call Coach knows about one kind of call: what to cover, what to ask, your prices and your answers. Copy the prompt, paste it into ChatGPT, Claude or the AI you use, answer its questions, and paste what it gives you below.</p>
+<p class="lead">Optional, for calls you have often. A playbook is what Call Coach knows about one kind of call: points that often matter, your prices and your answers. You never pick one: Call Coach recognizes the kind of call by itself. Copy the prompt, paste it into ChatGPT, Claude or the AI you use, answer its questions, and paste what it gives you below.</p>
 <button class="big copy-prompt" type="button">Copy prompt to get your call playbooks</button>
 <p id="copy-status" class="status" role="status"></p>
 <p class="small">An AI that can edit files on this computer saves them for you; the prompt tells it where. They show here by themselves.</p>
@@ -202,7 +196,7 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 </div>
 <div class="card">
 <details id="file-box" hidden><summary>From your SuperChrome folder</summary><p class="small" style="margin-top:8px">Read from <code>private/call-playbooks.md</code> in SuperChrome's folder, which stays on this computer. Edit that file to change these.</p><pre id="file"></pre></details>
-<details><summary>Built-in playbooks</summary><p class="small" style="margin-top:8px">They work for anyone. A playbook of yours with the same name replaces the built-in one. "Any call" is the call without a specific playbook: its checklist is only the goal at the start and the next steps at the end, and the suggestions follow what you say the call is about.</p><pre id="builtin"></pre></details>
+<details><summary>Built-in playbooks</summary><p class="small" style="margin-top:8px">They work for anyone. A playbook of yours with the same name replaces the built-in one. "Any call" is a call without a specific playbook: it has no checklist, and the suggestions follow what the conversation is about.</p><pre id="builtin"></pre></details>
 <details><summary>Write one by hand</summary><p class="small" style="margin-top:8px;max-width:70ch">Start with <code>## Playbook: name</code>. Then, each on its own line: <code>Use when:</code> the kind of call, <code>Title hints:</code> words in the meeting's title that pick it at once (separated by commas), <code>Usual length:</code> in minutes, <code>Talk share:</code> how much of the talking should be yours, like 25-50, and the checklist as <code>- [Stage] what to cover</code>. The word in brackets is the part of the call: Open, Discover, Close or your own. Anything else is notes and facts the AI may use. A section <code>## Lessons</code> applies to every call: what you taught Call Coach by rating its suggestions.</p></details>
 </div>
 </div>
@@ -213,17 +207,14 @@ code{font-size:12px;background:var(--wash);padding:1px 5px;border-radius:5px}
 <div class="card">
 <h3>Recording</h3>
 <div class="opt"><label for="meet-record">Record my Meet calls</label><input id="meet-record" type="checkbox" disabled><p>Starts when you join and pauses while you are muted. About $0.45 per hour. Let people know you are recording.</p></div>
-<div class="opt"><label for="meet-shots">Screenshots every 5 minutes</label><input id="meet-shots" type="checkbox" disabled><p>A picture of the shared screen or main video, shown in the transcript and saved to Downloads/SuperChrome/Meet when the call ends.</p></div>
+<div class="opt"><label for="meet-shots">Screenshots</label><input id="meet-shots" type="checkbox" disabled><p>A few pictures of the whole call, the shared screen and everyone's video together: 2 minutes in, then every 15 minutes, at most 5 per call. Shown in the transcript and saved to Downloads/SuperChrome/Meet when the call ends.</p></div>
 <div class="opt"><label for="meet-language">Call language</label><select id="meet-language" class="field" disabled><option value="">Detect automatically</option><option value="es">Spanish</option><option value="en">English</option><option value="de">German</option></select><p>Pick one if transcripts come out in the wrong language.</p></div>
 </div>
 <div class="card">
 <h3>Call Coach</h3>
-<div class="opt"><label for="meet-checklist">Playbook checklist</label><input id="meet-checklist" type="checkbox" disabled><p>What this kind of call should cover, from its playbook. AI keeps track of it behind the scenes and suggests what is still open as a question. It shows on the call's page afterwards.</p></div>
-<div class="opt"><label for="meet-suggest">Suggestions during calls</label><input id="meet-suggest" type="checkbox" disabled><p>One hint at a time, only when it is worth it: a question to ask, a promise without a date. They follow what you say the call is about, which you write or say before you join. Close one you do not need; one you ask goes away by itself. Call Coach learns from both. Both together cost about $0.08 per hour.</p></div>
-<div class="opt"><label for="meet-ask">Ask about the call</label><input id="meet-ask" type="checkbox" disabled><p>A field on Call Coach to ask the AI about the call while it goes on: "what did she say about the budget?", "what have I not asked?". It answers from the transcript so far, with the minute it heard it. People who see a tab you share do not see it; they do if you share your whole window or screen. About $0.01 per question.</p></div>
+<div class="opt"><label for="meet-suggest">Suggestions during calls</label><input id="meet-suggest" type="checkbox" disabled><p>One hint at a time, only when it is worth it: a question to ask, a promise without a date. They show under the recording bar and follow what the call is about, which Call Coach works out by itself from the conversation and your earlier calls. Close one you do not need; one you ask goes away by itself. Call Coach learns from both. Both together cost about $0.08 per hour.</p></div>
+<div class="opt"><label for="meet-ask">Ask about the call</label><input id="meet-ask" type="checkbox" disabled><p>An Ask button on the recording bar to ask the AI about the call while it goes on: "what did she say about the budget?", "what have I not asked?". It answers from the transcript so far, with the minute it heard it. It shows on the call's tab: if you share that tab, your window or your screen, people see it, so hide the bar first; sharing a different tab keeps it private. About $0.01 per question.</p></div>
 <div class="opt"><label for="meet-talk">Talk time</label><input id="meet-talk" type="checkbox" disabled><p>How much of the talking is yours, against what fits that kind of call. Call Coach nudges you when you talk two minutes without a break, or too much or too little in the last ten minutes.</p></div>
-<div class="opt"><label for="meet-place">Where Call Coach shows</label><select id="meet-place" class="field" disabled><option value="side">Chrome's side panel</option><option value="page">On the Meet call</option></select><p>The side panel opens with your first click on the call, usually Join now, and stays in view while you present another tab. People who see a tab you share do not see it; they do if you share your whole window or screen. Before you join, say there what the call is about, typed or out loud, and pick a playbook if one fits.</p></div>
-<div class="opt"><strong>Side panel</strong><button id="open-side" class="action" type="button">Open side panel</button><p>Opens it now, in this window.</p></div>
 </div>
 <div class="card">
 <h3>AI Gateway key</h3>

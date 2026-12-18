@@ -3,8 +3,8 @@
  const $ = id => document.getElementById(id), P = globalThis.SuperChromePlaybooks;
  const ORIGIN = 'https://ai-gateway.vercel.sh/*', VIEWS = ['transcripts', 'playbooks', 'settings'];
  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.filter(c => c != null)); return node; };
- let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetChecklist: true, meetTalk: true, meetAsk: true, meetCoachPlace: 'side', meetLanguage: '', meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} };
- let fileText = '', keyOk = false, windowId = null;
+ let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetTalk: true, meetAsk: true, meetLanguage: '', meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} };
+ let fileText = '', keyOk = false;
 
  // ---- views: #transcripts (or a call's id), #playbooks, #settings ------------------------------------
  function route() {
@@ -62,7 +62,6 @@
   try { const response = await fetch(chrome.runtime.getURL('private/call-playbooks.md'), { cache: 'no-store' }); fileText = response.ok ? await response.text() : ''; }
   catch { fileText = ''; }
  }
- const playbooksOk = () => !!(settings.meetPlaybooks || '').trim() || !!fileText.trim() || settings.meetPlaybooksDefault === true;
  function paintPlaybooks() {
   const mine = P.library(fileText, settings.meetPlaybooks), builtin = new Set(P.parse(P.BUILTIN).map(t => P.norm(t.name)));
   const yours = new Set([...P.parse(fileText), ...P.parse(settings.meetPlaybooks)].filter(t => t.items.length || t.notes.some(line => line.trim())).map(t => P.norm(t.name)));
@@ -93,11 +92,10 @@
   status.textContent = copied ? 'Copied. Paste it into your AI, answer its questions, then paste its playbooks below.' : 'Could not copy by itself. Copy the prompt below by hand.';
   status.toggleAttribute('data-ok', copied);
  });
- $('use-builtin').addEventListener('click', async () => { settings.meetPlaybooksDefault = true; await chrome.storage.local.set({ meetPlaybooksDefault: true }); paint(); });
 
  // ---- settings ----------------------------------------------------------------------------------------
  const say = (text, ok) => { const status = $('settings-status'); status.textContent = text; status.toggleAttribute('data-ok', !!ok); };
- const record = $('meet-record'), shots = $('meet-shots'), checklist = $('meet-checklist'), suggestions = $('meet-suggest'), talk = $('meet-talk'), askField = $('meet-ask'), place = $('meet-place'), language = $('meet-language');
+ const record = $('meet-record'), shots = $('meet-shots'), suggestions = $('meet-suggest'), talk = $('meet-talk'), askField = $('meet-ask'), language = $('meet-language');
  record.addEventListener('change', async () => {
   if (!record.checked) { await chrome.storage.local.set({ meetRecord: false }); say('Calls are not recorded.'); return; }
   if (await hasKey()) { await chrome.storage.local.set({ meetRecord: true }); say('On. Your next Meet call is recorded.', true); return; }
@@ -105,31 +103,23 @@
   say('Paste your Vercel AI Gateway API key to turn this on.');
  });
  const toggle = (input, key, on, off) => input.addEventListener('change', async () => { await chrome.storage.local.set({ [key]: input.checked }); say(input.checked ? on : off, input.checked); });
- toggle(shots, 'meetShots', 'Screenshots on. One every 5 minutes while a call is recorded.', 'Screenshots off.');
- toggle(checklist, 'meetChecklist', 'Playbook checklist on. Call Coach suggests what is still open.', 'Playbook checklist off.');
+ toggle(shots, 'meetShots', 'Screenshots on. A few per call: 2 minutes in, then every 15 minutes.', 'Screenshots off.');
  toggle(suggestions, 'meetSuggest', 'Suggestions on. You only see one when there is something worth asking or saying.', 'Suggestions off.');
- toggle(askField, 'meetAsk', 'Ask about the call on. The field shows on Call Coach during your next recorded call.', 'Ask about the call off.');
+ toggle(askField, 'meetAsk', 'Ask about the call on. The Ask button shows on the recording bar of your next recorded call.', 'Ask about the call off.');
  toggle(talk, 'meetTalk', 'Talk time on. Call Coach nudges you when your share of the talking is off.', 'Talk time off.');
- place.addEventListener('change', async () => { await chrome.storage.local.set({ meetCoachPlace: place.value }); say(place.value === 'side' ? 'Call Coach opens in the side panel with your first click on a call.' : 'Call Coach shows on the Meet call.', true); });
  language.addEventListener('change', () => chrome.storage.local.set({ meetLanguage: language.value }));
  const settingsKey = keyForm($('settings-key'), say);
  $('meet-key-change').addEventListener('click', () => { $('settings-key').hidden = false; settingsKey.focus(); });
- // Opening the side panel needs this click, so nothing may be awaited before it.
- $('open-side').addEventListener('click', () => {
-  if (windowId == null || !chrome.sidePanel?.open) { say("Open the side panel from Chrome's side panel button and pick SuperChrome."); return; }
-  chrome.sidePanel.open({ windowId }).then(() => say('Call Coach is in the side panel.', true), () => say("Could not open the side panel. Open it from Chrome's side panel button and pick SuperChrome."));
- });
  keyForm($('setup-key'));
 
  // ---- everything that depends on what is set up -------------------------------------------------------
  async function paint() {
   keyOk = await hasKey();
-  const playbooks = playbooksOk();
-  $('setup').hidden = keyOk && playbooks;
-  for (const [id, done] of [['step-key', keyOk], ['step-playbooks', playbooks]]) { const step = $(id); step.dataset.done = String(done); step.querySelector('.num').textContent = done ? '✓' : id === 'step-key' ? '1' : '2'; step.querySelector('.done-note').hidden = !done; }
-  record.checked = settings.meetRecord === true && keyOk; shots.checked = settings.meetShots !== false; checklist.checked = settings.meetChecklist !== false; suggestions.checked = settings.meetSuggest !== false; talk.checked = settings.meetTalk !== false; askField.checked = settings.meetAsk !== false;
-  place.value = settings.meetCoachPlace === 'page' ? 'page' : 'side';
-  record.disabled = shots.disabled = checklist.disabled = suggestions.disabled = talk.disabled = askField.disabled = place.disabled = language.disabled = false;
+  // Set up means a key to transcribe with. Playbooks are optional: Call Coach works out each call by itself.
+  $('setup').hidden = keyOk;
+  { const step = $('step-key'); step.dataset.done = String(keyOk); step.querySelector('.num').textContent = keyOk ? '✓' : '1'; step.querySelector('.done-note').hidden = !keyOk; }
+  record.checked = settings.meetRecord === true && keyOk; shots.checked = settings.meetShots !== false; suggestions.checked = settings.meetSuggest !== false; talk.checked = settings.meetTalk !== false; askField.checked = settings.meetAsk !== false;
+  record.disabled = shots.disabled = suggestions.disabled = talk.disabled = askField.disabled = language.disabled = false;
   language.value = settings.meetLanguage || '';
   $('meet-key-hint').textContent = keyOk ? '••••' + settings.aiKeys.gateway.slice(-4) : 'Not set';
   $('meet-key-change').textContent = keyOk ? 'Change key' : 'Add key';
@@ -140,7 +130,6 @@
 
  $('builtin').textContent = P.BUILTIN.trim();
  route();
- Promise.resolve(chrome.windows?.getCurrent?.()).then(win => { windowId = win?.id ?? null; }, () => {});
  Promise.all([chrome.storage.local.get(settings), readFile()]).then(([stored]) => { settings = stored; return paint(); }).catch(() => say('Could not read the settings. Reload this page to retry.'));
  chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;

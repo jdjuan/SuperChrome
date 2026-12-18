@@ -7,9 +7,9 @@
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
  // Your microphone's activity is noted per second so the transcript knows which speaker is you,
  // and so is who Meet shows as talking, so the transcript can use everyone's real name.
- // With "Screenshots every 5 minutes" on, a picture of Meet's main video (a shared screen or the person
- // on the big tile) is taken 1 minute in and then every 5 minutes.
- const SHOT_FIRST_MS = 60 * 1000, SHOT_EVERY_MS = 5 * 60 * 1000, SHOT_WIDTH = 1600;
+ // With "Screenshots" on, a few pictures of the whole call as it shows on screen (the shared screen and everyone's
+ // video, each where it sits) are taken: 2 minutes in, then every 15 minutes, at most 5 per call.
+ const SHOT_FIRST_MS = 2 * 60 * 1000, SHOT_EVERY_MS = 15 * 60 * 1000, SHOT_MAX = 5, SHOT_WIDTH = 1600, SHOT_BACKGROUND = '#202124';
  const SLICE_MS = 30 * 1000, PART_MS = 60 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, shotsOn = true, call = null, skippedCode = '', ui = null, watchedCallId = '';
@@ -31,7 +31,9 @@
   reader.readAsDataURL(blob);
  });
 
- // ---- on-page UI: one small pill at the top while recording, one card after the call ---------------
+ // ---- on-page UI: one small bar at the top while recording, one card after the call ------------------
+ // The bar: Recording, the time, Ask (Call Coach: ask the AI about the call; suggested questions show under the bar),
+ // Hide and Discard. There is no Stop: the recording ends with the call.
  function makeUI() {
   const host = document.createElement('superchrome-meet-recorder');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483647;';
@@ -39,7 +41,11 @@
   const style = document.createElement('style');
   style.textContent = `
    .pill,.card{position:fixed;display:flex;align-items:center;gap:8px;border:1px solid var(--sc-border,#bdc8da);font:600 12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 6px 20px #0004}
-   .pill{top:12px;left:50%;transform:translateX(-50%);padding:5px 6px 5px 12px;border-radius:999px;white-space:nowrap}
+   .pill{top:12px;left:50%;transform:translateX(-50%);gap:4px;padding:4px 4px 4px 12px;border-radius:999px;white-space:nowrap}
+   .pill .time{margin:0 4px 0 2px}
+   .ask{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--sc-accent,#294cc7);background:transparent;color:var(--sc-accent,#294cc7)}
+   .ask:hover,.ask[aria-expanded=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
+   .ask svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
    .card{right:16px;bottom:96px;flex-direction:column;align-items:stretch;gap:8px;width:280px;padding:14px;border-radius:14px;color:var(--sc-text,#182238);background:var(--sc-surface,#fff)}
    .dot{width:9px;height:9px;border-radius:50%;background:#d93025;flex:none}
    @media (prefers-reduced-motion:no-preference){.dot{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
@@ -57,10 +63,15 @@
   // Recording pill
   const pill = el('div', 'pill'); pill.setAttribute('role', 'status');
   const label = el('span', '', 'Recording'), time = el('span', 'time', '0:00');
-  const hide = el('button', 'quiet', 'Hide'), stop = el('button', '', 'Stop'), skip = el('button', 'quiet', "Don't record");
-  hide.title = 'Hide this bar, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
-  skip.title = "Stop and delete this call's recording";
-  pill.append(el('i', 'dot'), label, time, stop, hide, skip);
+  const ask = el('button', 'ask'), hide = el('button', 'quiet', 'Hide'), skip = el('button', 'quiet', 'Discard');
+  // Built node by node: Meet's pages refuse HTML strings (Trusted Types).
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); path.setAttribute('d', 'M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.6A8 8 0 1121 12z'); icon.append(path);
+  ask.append(icon, el('span', '', 'Ask')); ask.hidden = true; ask.setAttribute('aria-expanded', 'false');
+  ask.title = 'Ask the AI about this call. It answers from what was said so far.';
+  hide.title = 'Hide this bar and Call Coach, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
+  skip.title = "Stop recording and delete this call's recording";
+  pill.append(el('i', 'dot'), label, time, ask, hide, skip);
   // After-call card
   const card = el('div', 'card'); card.setAttribute('role', 'status');
   const cardTitle = el('strong'), cardText = el('p'), bar = el('div', 'track'), fill = el('i');
@@ -76,18 +87,19 @@
   const retheme = () => globalThis.SuperChromeTheme?.apply(host, globalThis.SuperChromeTheme.at?.(Math.round(innerWidth / 2), 3, host));
   retheme();
   const hold = () => { skippedCode = meetingCode(); send({ type: 'meetSkip', code: skippedCode }); };
-  stop.addEventListener('click', () => { hold(); finish(); });
   skip.addEventListener('click', () => { hold(); finish(true); });
-  hide.addEventListener('click', () => { pill.hidden = true; if (call) call.barHidden = true; });
+  const coach = () => globalThis.SuperChromeMeetCoach;
+  ask.addEventListener('click', () => { ask.setAttribute('aria-expanded', String(!!coach()?.toggleAsk())); });
+  hide.addEventListener('click', () => { pill.hidden = true; if (call) call.barHidden = true; coach()?.setHidden(true); });
   close.addEventListener('click', () => { card.hidden = true; watchedCallId = ''; });
   view.addEventListener('click', () => { send({ type: 'openCall', callId: card.dataset.callId }); card.hidden = true; watchedCallId = ''; });
   return {
    recording(resumed) { label.textContent = resumed ? 'Recording again (same transcript)' : 'Recording'; label.title = ''; pill.hidden = !!call?.barHidden; card.hidden = true; },
    // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
-   micOnly() { label.textContent = 'Recording only your microphone'; label.title = `SuperChrome can't hear the other people in this call. Reload the ${site.name} tab to fix it.`; pill.hidden = false; if (call) call.barHidden = false; },
-   tick(ms) { time.textContent = clock(ms); },
+   micOnly() { label.textContent = 'Recording only your microphone'; label.title = `SuperChrome can't hear the other people in this call. Reload the ${site.name} tab to fix it.`; pill.hidden = false; if (call) call.barHidden = false; }, // Call Coach stays hidden: what it shows may be private
+   tick(ms) { time.textContent = clock(ms); ask.hidden = !coach()?.canAsk?.(); ask.setAttribute('aria-expanded', String(!!coach()?.askOpen?.())); },
    theme: retheme,
-   showPill() { if (call) { call.barHidden = false; pill.hidden = false; } },
+   showPill() { if (call) { call.barHidden = false; pill.hidden = false; coach()?.setHidden(false); } },
    stopped() { pill.hidden = true; },
    progress(p) {
     card.dataset.callId = p.callId;
@@ -184,9 +196,11 @@
   call.part.start(Number(reply.seg) || 0, offsetMs);
   call.full.start(Number(reply.session) || 0, offsetMs);
   call.rotate = setInterval(rotate, PART_MS);
-  call.shotTimer = setTimeout(function next() { if (!call || call.id !== id) return; screenshot(); call.shotTimer = setTimeout(next, SHOT_EVERY_MS); }, SHOT_FIRST_MS);
+  // At most SHOT_MAX per call, counting what was taken before a reconnect.
+  call.shots = Number(reply.shots) || 0;
+  if (call.shots < SHOT_MAX) call.shotTimer = setTimeout(function next() { if (!call || call.id !== id) return; screenshot(); if (call.shots < SHOT_MAX) call.shotTimer = setTimeout(next, SHOT_EVERY_MS); }, SHOT_FIRST_MS);
   ui.recording(reply.resumed);
-  globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt }); // the Call Coach panel
+  globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt, hidden: call.barHidden }); // Call Coach, under the bar
  }
 
  const othersPresent = site.othersPresent;
@@ -213,20 +227,44 @@
   }
  }
 
- // The biggest playing video on the page is what Meet shows in the middle: a shared screen, or the main tile.
- // Meet's videos are live streams from the call, so they can be drawn even while the tab is in the background.
+ // A picture of the whole call as it shows on screen: every video Meet shows (the shared screen, the people's tiles,
+ // your own camera) drawn where it sits, so everyone is in it. Zoom draws its videos and shared screens on canvases,
+ // so there those count too. Meet's videos are live streams from the call, so they can be drawn even while the tab is
+ // in the background; the page itself (names, buttons) is not part of the picture.
  async function screenshot() {
   if (!shotsOn || !call || call.ending) return;
-  // The biggest thing on screen wins. Zoom draws its videos and shared screens on canvases, so there they count too.
-  const onScreen = element => { const r = element.getBoundingClientRect(); return r.width * r.height; };
-  const videos = [...document.querySelectorAll('video')].filter(v => v.videoWidth && v.readyState >= 2 && !v.paused);
-  const canvases = site.id === 'zoom' ? [...document.querySelectorAll('canvas')].filter(c => c.width >= 320 && c.height >= 180) : [];
-  const source = [...videos, ...canvases].map(element => ({ element, area: onScreen(element) })).filter(c => c.area > 0).sort((a, b) => b.area - a.area)[0]?.element;
-  if (!source) return; // everyone's camera is off and nothing is shared
-  const width = source.videoWidth || source.width, height = source.videoHeight || source.height;
-  const scale = Math.min(1, SHOT_WIDTH / width), canvas = document.createElement('canvas');
-  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
-  try { canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height); } catch { return; }
+  const W = innerWidth, H = innerHeight;
+  const shown = element => {
+   const r = element.getBoundingClientRect(), style = getComputedStyle(element);
+   const x = Math.max(0, r.left), y = Math.max(0, r.top), w = Math.min(W, r.right) - x, h = Math.min(H, r.bottom) - y;
+   return w >= 40 && h >= 40 && style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0.05 ? { element, r, fit: style.objectFit } : null;
+  };
+  const videos = [...document.querySelectorAll('video')].filter(v => v.videoWidth && v.readyState >= 2);
+  const canvases = site.id === 'zoom' ? [...document.querySelectorAll('canvas')].filter(c => c.width >= 160 && c.height >= 90) : [];
+  // The biggest first, so a small tile over a big one (your own camera over a shared screen) stays on top.
+  const media = [...videos, ...canvases].map(shown).filter(Boolean).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
+  if (!media.length) return; // everyone's camera is off and nothing is shared
+  // Cropped to the part of the window that has video in it, with a small margin.
+  const pad = 8, left = Math.max(0, Math.min(...media.map(m => m.r.left)) - pad), top = Math.max(0, Math.min(...media.map(m => m.r.top)) - pad);
+  const right = Math.min(W, Math.max(...media.map(m => m.r.right)) + pad), bottom = Math.min(H, Math.max(...media.map(m => m.r.bottom)) + pad);
+  const scale = Math.min(1, SHOT_WIDTH / (right - left)), canvas = document.createElement('canvas');
+  canvas.width = Math.round((right - left) * scale); canvas.height = Math.round((bottom - top) * scale);
+  const g = canvas.getContext('2d');
+  g.fillStyle = SHOT_BACKGROUND; g.fillRect(0, 0, canvas.width, canvas.height);
+  let drawn = 0;
+  for (const { element, r, fit } of media) {
+   const sw = element.videoWidth || element.width, sh = element.videoHeight || element.height;
+   // Like the page shows it: "contain" fits the whole picture in the box (a shared screen), "cover" fills the box and
+   // crops what is outside it (a person's tile).
+   const box = { x: (r.left - left) * scale, y: (r.top - top) * scale, w: r.width * scale, h: r.height * scale };
+   const k = fit === 'contain' || fit === 'scale-down' ? Math.min(box.w / sw, box.h / sh) : fit === 'fill' ? null : Math.max(box.w / sw, box.h / sh);
+   const dw = k ? sw * k : box.w, dh = k ? sh * k : box.h;
+   g.save(); g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
+   try { g.drawImage(element, box.x + (box.w - dw) / 2, box.y + (box.h - dh) / 2, dw, dh); drawn++; } catch { /* that one can not be drawn */ }
+   g.restore();
+  }
+  if (!drawn) return;
+  call.shots = (call.shots || 0) + 1;
   const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
   if (blob && call) await send({ type: 'meetShot', callId: call.id, t: Date.now() - call.startedAt, data: await base64(blob) });
  }

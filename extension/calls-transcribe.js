@@ -152,7 +152,7 @@
   const coach = call.coach || {}, all = coach.items || [], items = all.filter(i => !i.skipped), missed = items.filter(i => !i.done).map(i => i.text), skipped = all.filter(i => i.skipped).map(i => i.text), lines = [];
   const spoke = talk(call);
   if (spoke?.share != null) lines.push(`Talk time: you ${spoke.share}% of the call, longest stretch ${clock(spoke.longest * 1000)}, ${questions(call)} questions asked.`);
-  if (coach.purpose) lines.push('About this call: ' + coach.purpose);
+  if (coach.about || coach.purpose) lines.push('About this call: ' + (coach.about || coach.purpose));
   if (all.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : '') + (skipped.length ? ' Not needed in this call: ' + skipped.join('; ') + '.' : ''));
   if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
   if (call.suggestions?.length) lines.push('Suggestions shown:', ...call.suggestions.map(s => `- [${clock(s.t)}] ${s.text}${answerOf(s) ? ` (${answerOf(s)})` : ''}${s.note ? ': ' + s.note : ''}`));

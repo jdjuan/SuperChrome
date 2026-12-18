@@ -211,7 +211,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(G.parse('{"suggest":true,"kind":"ask","text":"Ask the budget","confidence":0.5}', call).show, null, 'low confidence');
  assert.equal(G.parse('{"suggest":true,"kind":"ask","text":"Pregunta qué fecha es pronto para ellos.","confidence":0.95}', call).show, null, 'a repeat');
  assert.equal(G.parse('not json', call).show, null);
- assert.deepEqual(plain(G.parse('{"suggest":true,"kind":"weird","text":"Ask the budget","why":"","confidence":0.8,"playbook":null}', call)), { show: { kind: 'ask', text: 'Ask the budget', why: '' }, urgent: false, type: null, covered: [], followups: null, asked: false, answered: false });
+ assert.deepEqual(plain(G.parse('{"suggest":true,"kind":"weird","text":"Ask the budget","why":"","confidence":0.8,"playbook":null}', call)), { show: { kind: 'ask', text: 'Ask the budget', why: '' }, urgent: false, type: null, covered: [], followups: null, asked: false, answered: false, about: null });
  assert.equal(G.paced({ suggestions: [] }, false, 60000), false, 'nothing while people are still saying hello'); assert.equal(G.paced({ suggestions: [] }, false, 130000), true);
  assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, false, 300000), false, 'a pause after each suggestion'); assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, true, 300000), true, 'unless the new one is urgent'); assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, true, 260000), false, 'never back to back');
  assert.equal(G.paced({ suggestions: [{ t: 100000, urgent: true }, { t: 220000, urgent: true }] }, true, 340000), false, 'no more than two urgent ones in six minutes'); assert.equal(G.paced({ suggestions: [{ t: 100000, urgent: true }, { t: 220000, urgent: true }] }, true, 470000), true); assert.equal(G.paced({ suggestions: [{ t: 200000 }] }, false, 390000), true);
@@ -238,20 +238,20 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(G.talkCue({ last: 700, run: 0, recentShare: 27, recentYou: 80, recentOthers: 220 }, [30, 60]), null, 'within 5 points of the range is fine');
  const talking = G.request({ startedAt: 0, turns: [], selfName: 'Me', micSeconds: secs(0, 100), speech: { Ana: secs(100, 400) } }, T, { talk: [0, 40] }).messages[1].content;
  assert.match(talking, /Talk time: the user 25% of the call, 25% of the last 7 minutes\. For this kind of call 0-40% fits\./, 'the AI knows when the other person has been explaining for long');
- assert.match(G.SYSTEM, /covered from the start when the call\ntitle already says it/); assert.match(G.SYSTEM, /Never suggest asking what the call is for when its title already says it/);
+ assert.match(G.SYSTEM, /covered from the start when the call\ntitle already says it/); assert.match(G.SYSTEM, /Never suggest agreeing on the goal of the\n   call, introductions or checking the time when people already know why they are here/); assert.match(G.SYSTEM, /The user does not tell you what the call is about/);
  assert.match(G.SYSTEM, /Never\n   for sharing a document, slides, a recording/);
  assert.match(P.forModel(types), /## Playbook: Sales\nUse when: a lead asks about the service\.\nPrice: 100\./, 'the AI reads notes and facts, not the checklist lines');
  assert.deepEqual(plain(P.checklist(sales, [{ text: 'Introduce yourself', done: true, by: 'you', t: 5 }]).map(i => [i.id, i.done, i.by || ''])), [['c1', true, 'you'], ['c2', false, ''], ['c3', false, '']], 'ticks survive a change of playbook');
  assert.equal(P.library('## Playbook: Any call\n- [Open] Mine').find(t => t.name === 'Any call').items.length, 1, 'your playbook replaces the built-in one with the same name');
  const coloured = P.library('## Playbook: 🔵 Any call\n\n## Playbook: 🔴 Mine\n- [Open] Hello\n\n## Lessons\nNever ask for a date for small things.\n\n## Playbook: 🟡 Other\nNote.');
- assert.equal(coloured[0].name, '🔵 Any call'); assert.equal(coloured[0].items.length, 2, 'a heading alone renames a built-in playbook'); assert.equal(P.generic(coloured).name, '🔵 Any call'); assert.equal(P.find(coloured, 'any call').name, '🔵 Any call');
+ assert.equal(coloured[0].name, '🔵 Any call'); assert.equal(coloured[0].talk[1], 70, 'a heading alone renames a built-in playbook'); assert.equal(P.generic(coloured).name, '🔵 Any call'); assert.equal(P.find(coloured, 'any call').name, '🔵 Any call');
  assert.deepEqual(plain(P.find(coloured, 'Mine').notes.filter(Boolean)), [], 'lessons are not part of the playbook before them'); assert.equal(P.find(coloured, 'Other').notes.join(''), 'Note.');
  assert.equal(P.lessons('## Playbook: A\nx\n## Lessons\nNever ask for a date for small things.\n\n## Playbook: B', '## Lessons\nBe brief.'), 'Never ask for a date for small things.\n\nBe brief.');
  assert.match(G.request({ startedAt: 0, turns: [] }, T, { lessons: 'Be brief.' }).messages[1].content, /Lessons from the user's ratings[^\n]*\nBe brief\./); assert.doesNotMatch(G.request({ startedAt: 0, turns: [] }, T, {}).messages[1].content, /Lessons from/);
  // The call above started as "Any call" and the AI picked Sales: the checklist follows, and the suggestion is on show.
  call = db.calls.get('call-2');
  assert.equal(call.coach.type, 'Sales'); assert.equal(call.coach.source, 'ai'); assert.equal(call.coach.plannedMin, 0, 'storage playbook has no usual length');
- assert.equal(tabMessages.at(-1).state.type, 'Sales'); assert.deepEqual(plain(tabMessages.at(-1).state.types.slice(-1)), ['Sales']);
+ assert.deepEqual(Object.keys(tabMessages.at(-1).state).sort(), ['answer', 'ask', 'cue', 'cues', 'talk'], 'the call shows only the suggestion, the talk nudge and the last answer');
  // A title with a hint picks the playbook at once; the AI ticks items and lists the promises.
  await ask({ type: 'meetDiscard', callId: 'call-2' });
  storage.meetPlaybooks = own;
@@ -261,49 +261,33 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(call.coach.type, 'Sales'); assert.equal(call.coach.source, 'title'); assert.equal(call.coach.plannedMin, 45);
  assert.deepEqual(plain(call.coach.items.map(i => [i.id, i.stage, i.done])), [['c1', 'Open', false], ['c2', 'Discover', false], ['c3', 'Close', false]]);
  let coach = (await ask({ type: 'meetCoachGet', callId: 'call-3' })).state;
- assert.equal(coach.checklist, true); assert.equal(coach.cues, true); assert.equal(coach.cue, null); assert.equal(coach.items.length, 3);
+ assert.equal(coach.cues, true); assert.equal(coach.cue, null); assert.equal(coach.ask, true);
  db.calls.set('call-3', { ...call, startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'hola soy Patricia y ya probamos una agencia que no funcionó, le pregunto a mi socio '.repeat(8) }], defaultNames: { 'p0:speaker_1': 'Patricia Gómez' } });
- chatAnswer = '{"call_type":"Job interview","covered":["c2","c9"],"followups":[{"who":"Patricia","what":"Ask her partner","when":null},{"who":"me","what":"Send the sample","when":"today"}],"suggest":true,"kind":"ask","text":"Pregunta cuándo le responde su socio","why":"A promise without a date","confidence":0.9}';
+ chatAnswer = '{"call_type":"Job interview","about":"First sales call with Patricia about her social media","covered":["c2","c9"],"followups":[{"who":"Patricia","what":"Ask her partner","when":null},{"who":"me","what":"Send the sample","when":"today"}],"suggest":true,"kind":"ask","text":"Pregunta cuándo le responde su socio","why":"A promise without a date","confidence":0.9}';
  await context.SuperChromeCallsBackground.suggest('call-3');
  const sent = chats.at(-1).body.messages[1].content;
  assert.match(sent, /This call's playbook: Sales \(chosen/); assert.match(sent, /still open[^\n]*\n- c1 \[Open\] Introduce yourself\n- c2 \[Discover\] What they tried before/); assert.match(sent, /Planned length: 45 minutes \(40 minutes left\)/); assert.match(sent, /Follow-ups so far \(keep their wording\):\n\(none\)/);
  assert.doesNotMatch(sent, /- \[Open\] Introduce yourself\n- \[Discover\]/, 'the playbook text is sent without its checklist');
+ assert.match(sent, /What this call seems to be about \(your guess so far\):\n\(no guess yet\)/); assert.match(sent, /The user's recent calls:\n/);
+ assert.equal(db.calls.get('call-3').coach.about, 'First sales call with Patricia about her social media', 'the AI says what the call is about');
  call = db.calls.get('call-3');
  assert.equal(call.coach.type, 'Sales', 'a playbook picked from the title is never changed by the AI');
  assert.deepEqual(plain(call.coach.items.map(i => [i.id, i.done, i.by || ''])), [['c1', false, ''], ['c2', true, 'ai'], ['c3', false, '']], 'only real ids are ticked');
  assert.deepEqual(plain(call.coach.followups), [{ who: 'Patricia', mine: false, what: 'Ask her partner', when: '' }, { who: 'You', mine: true, what: 'Send the sample', when: 'today' }]);
  assert.equal(tabMessages.at(-1).state.cue.i, 0);
- // You tick and untick by hand; the AI never overrules you.
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'check', id: 'c1', done: true })).state;
- assert.deepEqual(plain(coach.items.map(i => i.done)), [true, true, false]);
- await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'check', id: 'c2', done: false });
+ // The AI keeps its guess of what the call is about, and the next check reads it.
  db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0 });
- chatAnswer = '{"covered":["c2"],"followups":[],"suggest":false}';
+ chatAnswer = '{"covered":[],"followups":[],"about":null,"suggest":false}';
  await context.SuperChromeCallsBackground.suggest('call-3');
- call = db.calls.get('call-3');
- assert.equal(call.coach.items[1].done, false, 'an item you unticked stays unticked'); assert.deepEqual(plain(call.coach.followups), []);
- assert.equal(call.coach.items[1].rejected, true, 'removing a tick the AI set is kept: the ticking learns from it'); assert.equal(call.coach.items[0].rejected, undefined);
- // Skipping an item as not needed in this call: it is no longer open, the AI is told, and it can not tick it.
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'skip', id: 'c3', skipped: true })).state;
- assert.deepEqual(plain(coach.items[2]), { id: 'c3', stage: 'Close', text: 'Next step with a date', done: false, by: 'you', t: coach.items[2].t, skipped: true });
- db.calls.set('call-3', { ...db.calls.get('call-3'), suggestWords: 0 });
- chatAnswer = '{"covered":["c3"],"followups":[],"suggest":false}';
- await context.SuperChromeCallsBackground.suggest('call-3');
- const afterSkip = chats.at(-1).body.messages[1].content;
- assert.match(afterSkip, /not needed in this call[^\n]*\n- \[Close\] Next step with a date/); assert.doesNotMatch(afterSkip, /- c3 /, 'a skipped item is not offered for ticking');
- assert.equal(db.calls.get('call-3').coach.items[2].done, false);
- assert.equal(P.checklist({ items: [{ stage: 'Close', text: 'Next step with a date' }] }, db.calls.get('call-3').coach.items)[0].skipped, true, 'a skip survives a change of playbook');
- assert.match(T.coachText({ coach: { type: 'Sales', items: db.calls.get('call-3').coach.items } }), /Checklist: 1 of 2 covered\. Not covered: What they tried before\. Not needed in this call: Next step with a date\./);
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'skip', id: 'c3', skipped: false })).state;
- assert.equal(coach.items[2].skipped, undefined, 'and can be brought back');
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'skip', id: 'c3', skipped: true })).state;
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'check', id: 'c3', done: false })).state;
- assert.deepEqual([coach.items[2].skipped, coach.items[2].done], [undefined, false], 'ticking or unticking ends the skip');
- // Answering a suggestion is kept with the call; so is the planned length you set.
+ assert.match(chats.at(-1).body.messages[1].content, /seems to be about \(your guess so far\):\nFirst sales call with Patricia/);
+ assert.equal(db.calls.get('call-3').coach.about, 'First sales call with Patricia about her social media', 'no new guess keeps the old one');
+ assert.match(T.coachText({ coach: { type: 'Sales', about: 'Sales call with Patricia', items: [{ text: 'A', done: true }, { text: 'B' }] } }), /About this call: Sales call with Patricia\nKind of call: Sales\nChecklist: 1 of 2 covered\. Not covered: B\./);
+ // Things you used to do on the panel are gone: the call only takes closing a suggestion.
+ assert.equal((await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'check', id: 'c1', done: true })).state.cue?.i ?? null, 0, 'no ticking by hand');
+ assert.equal(db.calls.get('call-3').coach.items[0].by, undefined);
+ // Answering a suggestion is kept with the call.
  coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'cue', i: 0, used: true })).state;
  assert.equal(coach.cue, null); assert.equal(db.calls.get('call-3').suggestions[0].used, true);
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'length', minutes: 60 })).state;
- assert.equal(coach.plannedMin, 60);
  // Rating: good or not useful, with a note, during the call or afterwards on the Calls page; null clears.
  db.calls.set('call-3', { ...db.calls.get('call-3'), suggestions: [...db.calls.get('call-3').suggestions, { t: 400000, kind: 'ask', text: 'Pregunta por su presupuesto', why: '' }] });
  assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.cue.i, 1, 'an unanswered suggestion is on show');
@@ -348,11 +332,11 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  chatAnswer = '**Su socio** decide [01:30].';
  let asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', question: '  ¿Quién   decide? ' });
  assert.deepEqual(plain([asked.state.ask, asked.state.answer.id, asked.state.answer.q, asked.state.answer.a, asked.state.answer.pending]), [true, 'q1', '¿Quién decide?', 'Su socio decide [01:30].', null]);
- assert.ok(tabMessages.some(m => m.state?.answer?.id === 'q1' && m.state.answer.pending), 'the question shows as waiting at once, on both panels');
+ assert.ok(tabMessages.some(m => m.state?.answer?.id === 'q1' && m.state.answer.pending), 'the question shows as waiting at once');
  const askSent = chats.at(-1).body; assert.equal(askSent.model, G.MODEL); assert.match(askSent.messages[0].content, /square\nbrackets/);
  assert.match(askSent.messages[1].content, /The user's question:\n¿Quién decide\?$/); assert.match(askSent.messages[1].content, /Patricia Gómez: hola soy Patricia/); assert.match(askSent.messages[1].content, /## Playbook: Sales/);
  chatAnswer = 'Nada aún.';
- asked = await ask({ type: 'coachAsk', callId: 'call-3', question: 'Y el precio?' }, {});
+ asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', question: 'Y el precio?' });
  assert.equal(asked.state.answer.a, 'Nada aún.'); assert.match(chats.at(-1).body.messages[1].content, /earlier questions in this call:\nQ: ¿Quién decide\?\nA: Su socio/);
  assert.equal(db.calls.get('call-3').asks.length, 2, 'every question stays with the call');
  asked = await ask({ type: 'meetCoachAsk', callId: 'call-3', id: 'q1', close: true });
@@ -363,119 +347,60 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  storage.meetAsk = false;
  assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.ask, false); assert.equal((await ask({ type: 'meetCoachAsk', callId: 'call-3', question: 'x' })).ok, false, 'off: no question goes out');
  delete storage.meetAsk;
- // The side panel: an extension page asks which call is on and acts on it; your click on the panel's button opens it.
- const onNow = await ask({ type: 'coachLive' }, {});
- assert.equal(onNow.callId, 'call-3'); assert.equal(onNow.state.type, 'Sales'); assert.equal(onNow.state.side, false);
- assert.equal((await ask({ type: 'coachSet', callId: 'call-3', action: 'check', id: 'c3', done: true }, {})).state.items[2].done, true, 'the side panel ticks like the page does');
- assert.equal((await ask({ type: 'coachGet', callId: 'call-3' }, {})).state.items[2].done, true);
- await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'check', id: 'c3', done: false });
- assert.deepEqual(plain(tabMessages.at(-1)), plain({ id: 7, ...runtimeMessages.at(-1) }), 'the Meet tab and the side panel get the same state');
- await ask({ type: 'meetCoachSide' }, { tab: { id: 7, windowId: 42 } });
- assert.deepEqual(plain(sideOpened), [{ windowId: 42 }]);
- const elsewhere = { name: 'coach-side:43', onDisconnect: { addListener: f => { elsewhere.gone = f; } } };
- connects[0](elsewhere); await settle();
- assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.side, false, 'a side panel in another window does not hide the panel on this call');
- const port = { name: 'coach-side:42', onDisconnect: { addListener: f => { port.gone = f; } } };
- connects[0](port); await settle();
- assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.side, true, 'while the side panel shows, the page panel knows');
- assert.equal(tabMessages.at(-1).state.side, true);
- port.gone(); await settle();
- assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-3' })).state.side, false, 'closing it brings the panel back, whatever other windows show');
- assert.equal(tabMessages.at(-1).state.side, false); elsewhere.gone(); await settle();
- // Picking the kind of call yourself: ticks carry over, the length you set stays, and the meeting link remembers it.
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'type', name: 'Any call' })).state;
- assert.equal(coach.type, 'Any call'); assert.equal(coach.source, 'you'); assert.equal(coach.plannedMin, 60);
- assert.deepEqual(plain(coach.items.map(i => [i.stage, i.text, i.done])), [['Open', 'Agree on the goal of the call', false], ['Close', 'Next steps: who does what, by when', false]], 'without a specific playbook: only the goal and the next steps');
- assert.equal(coach.generic, 'Any call'); assert.equal(coach.purpose, '');
- // What the call is about, written during the call: it stays when the playbook changes, and goes with every check.
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'purpose', text: '  Show Ana the new onboarding\n\n\n\nand get her opinion  ' })).state;
- assert.equal(coach.purpose, 'Show Ana the new onboarding\n\nand get her opinion');
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'type', name: 'Sales' })).state;
- assert.equal(coach.purpose, 'Show Ana the new onboarding\n\nand get her opinion', 'a change of playbook keeps it');
- coach = (await ask({ type: 'meetCoachSet', callId: 'call-3', action: 'type', name: 'Any call' })).state;
- const withPurpose = G.request(db.calls.get('call-3'), T, { generic: 'Any call', wantType: false }).messages[1].content;
- assert.match(withPurpose, /This call's playbook: Any call, the general one \(no specific playbook\)/);
- assert.match(withPurpose, /What the user says this call is about \(their own words; the purpose of the call\):\nShow Ana the new onboarding/);
- assert.doesNotMatch(G.request({ startedAt: 0, turns: [], coach: { type: 'Sales' } }, T, { generic: 'Any call' }).messages[1].content, /general one|What the user says/);
- assert.match(T.coachText(db.calls.get('call-3')), /^About this call: Show Ana the new onboarding/m);
- assert.deepEqual(plain(storage.meetTypes), { 'coa-chin-gup': 'Any call' });
  const text3 = T.toText({ ...db.calls.get('call-3'), coach: { type: 'Sales', items: [{ text: 'A', done: true }, { text: 'B', done: false }], followups: [{ who: 'You', what: 'Send the sample', when: '' }] } });
  assert.match(text3, /Kind of call: Sales\nChecklist: 1 of 2 covered\. Not covered: B\.\nFollow-ups:\n- You: Send the sample \(no date\)\nSuggestions shown:\n- \[\d\d:\d\d\] Pregunta cuándo le responde su socio \(used\)\n- \[06:40\] Pregunta por su presupuesto \(not useful\): Already answered/);
- await ask({ type: 'meetDiscard', callId: 'call-3' });
- context.crypto.randomUUID = () => 'call-4';
- assert.equal((await ask({ type: 'meetStart', title: 'Meet', code: 'coa-chin-gup' })).ok, true);
- assert.equal(db.calls.get('call-4').coach.source, 'remembered'); assert.equal(db.calls.get('call-4').coach.type, 'Any call');
- await ask({ type: 'meetDiscard', callId: 'call-4' });
- // Before joining: the Meet tab waiting to join says so; the side panel in its window shows that call, and the kind
- // of call you pick there is the one the call starts with.
- const waitTab = { tab: { id: 9, windowId: 42 } };
- assert.deepEqual(plain(await ask({ type: 'meetUpcoming', code: 'tra-inin-gse', title: 'Sales and Communication Training with Dafny' }, waitTab)), { ok: true, type: 'Training or presentation', source: 'title' });
- let nextUp = (await ask({ type: 'coachLive', windowId: 42 }, {})).next;
- assert.equal(nextUp.code, 'tra-inin-gse'); assert.equal(nextUp.type, 'Training or presentation'); assert.ok(nextUp.items.some(i => i.stage === 'Learn' && i.text === 'How it applies to your work'));
- assert.equal((await ask({ type: 'coachLive', windowId: 43 }, {})).next, null, 'a side panel in another window does not show it');
- nextUp = (await ask({ type: 'coachPick', code: 'tra-inin-gse', name: 'any call', windowId: 42 }, {})).next;
- assert.equal(nextUp.type, 'Any call'); assert.equal(nextUp.source, 'you');
- assert.equal((await ask({ type: 'meetUpcoming', code: 'tra-inin-gse', title: 'x' }, waitTab)).type, 'Any call', 'the button on the Meet page names it too');
- // Before joining you also say what the call is about: typed, or out loud through the Meet tab's microphone.
- assert.deepEqual(plain(await ask({ type: 'coachPurpose', code: 'tra-inin-gse', text: ' Learn how Dafny runs sales calls ' }, {})), { ok: true });
- nextUp = (await ask({ type: 'coachLive', windowId: 42 }, {})).next;
- assert.equal(nextUp.purpose, 'Learn how Dafny runs sales calls'); assert.equal(nextUp.generic, 'Any call');
- {
-  const realSend = context.chrome.tabs.sendMessage, toTab = [];
-  context.chrome.tabs.sendMessage = async (id, m) => { toTab.push({ id, ...m }); return m.action === 'stop' ? { ok: true, data: audio('voice'), mime: 'audio/webm' } : { ok: true }; };
-  const before = requests.length;
-  answer = () => said(['speaker_0', 0, 'Quiero saber cómo cierra']);
-  assert.deepEqual(plain(await ask({ type: 'coachDictate', action: 'start', windowId: 42 }, {})), { ok: true, text: '' });
-  assert.deepEqual(plain(toTab.at(-1)), { id: 9, type: 'coachDictate', action: 'start' }, 'the Meet tab waiting to join in this window records it');
-  assert.deepEqual(plain(await ask({ type: 'coachDictate', action: 'stop' }, {})), { ok: true, text: 'Quiero saber cómo cierra' });
-  assert.equal(requests.length, before + 1); assert.equal(requests.at(-1).audio, 'voice', 'transcribed like a call');
-  assert.equal((await ask({ type: 'coachDictate', action: 'stop' }, {})).text, '', 'nothing more to stop');
-  assert.match((await ask({ type: 'coachDictate', action: 'start', windowId: 43 }, {})).error, /Open the Meet call/, 'no Meet tab waits in that window');
-  context.chrome.tabs.sendMessage = async () => ({ ok: false, error: 'Meet has no access to your microphone.' });
-  assert.equal((await ask({ type: 'coachDictate', action: 'start', windowId: 42 }, {})).error, 'Meet has no access to your microphone.');
-  context.chrome.tabs.sendMessage = realSend;
- }
- await ask({ type: 'meetUpcoming', gone: true }, waitTab);
- assert.equal((await ask({ type: 'coachLive', windowId: 42 }, {})).next, null, 'joined: no longer waiting');
+ assert.match(text3, /Asked about the call:\n- \[\d\d:\d\d\] ¿Quién decide\?: Su socio decide \[01:30\]\./, 'your questions to the AI stay with the call');
+ // No picking: the side panel, the kind of call you chose and what you said the call is about are gone.
+ for (const type of ['coachLive', 'coachPick', 'coachPurpose', 'coachDictate', 'meetUpcoming', 'meetCoachSide']) assert.equal(context.SuperChromeCallsBackground.handlers[type], undefined, type);
+ // Your recent calls go with every check, with the kind of call and what each was about: that is how Call Coach
+ // learns which calls you usually have, and guesses what a new one is about.
+ db.calls.set('call-3', { ...db.calls.get('call-3'), status: 'ready' });
  context.crypto.randomUUID = () => 'call-5';
- await ask({ type: 'meetStart', title: 'Sales and Communication Training with Dafny', code: 'tra-inin-gse' }, waitTab);
- assert.equal(db.calls.get('call-5').coach.type, 'Any call'); assert.equal(db.calls.get('call-5').coach.source, 'you', 'the call starts with what you picked before joining');
- assert.equal(db.calls.get('call-5').coach.purpose, 'Learn how Dafny runs sales calls', 'and with what you said it is about');
- assert.equal(storage.meetPurpose['tra-inin-gse'], undefined, 'used once: a later call on the same link starts without it');
- // Saved after joining (you joined while still typing): it goes to the call.
- await ask({ type: 'coachPurpose', code: 'tra-inin-gse', text: 'Learn how Dafny closes' }, {});
- assert.equal(db.calls.get('call-5').coach.purpose, 'Learn how Dafny closes'); assert.equal(storage.meetPurpose['tra-inin-gse'], undefined);
- assert.equal(tabMessages.at(-1).state.purpose, 'Learn how Dafny closes', 'the panel on the call shows it');
+ await ask({ type: 'meetStart', title: 'Sales and Communication Training with Dafny', code: 'tra-inin-gse' });
+ assert.equal(db.calls.get('call-5').coach.type, 'Training or presentation'); assert.equal(db.calls.get('call-5').coach.source, 'title', 'a title hint still picks the kind of call, quietly');
+ db.calls.set('call-5', { ...db.calls.get('call-5'), startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'hoy les muestro cómo hacemos las llamadas de venta '.repeat(8) }] });
+ chatAnswer = '{"covered":[],"followups":[],"suggest":false}';
+ await context.SuperChromeCallsBackground.suggest('call-5');
+ assert.match(chats.at(-1).body.messages[1].content, /The user's recent calls:\n(- [^\n]*\n)*- \d{4}-\d\d-\d\d "Lead call" \(Sales\): First sales call with Patricia about her social media/);
+ chatAnswer = 'Es una formación.';
+ await ask({ type: 'meetCoachAsk', callId: 'call-5', question: '¿De qué va?' });
+ assert.match(chats.at(-1).body.messages[1].content, /The user's recent calls:\n- [^\n]*"Lead call"/, 'questions to the AI know your calls too');
+ await ask({ type: 'meetDiscard', callId: 'call-3' });
  // Talk time: the state carries your share, the range of this kind of call and the nudge; switched off, nothing.
  db.calls.set('call-5', { ...db.calls.get('call-5'), selfName: 'Juan Herrera', micSeconds: secs(0, 400), speech: { 'Dafny Fernandes': secs(400, 500) } });
  let talkState = (await ask({ type: 'meetCoachGet', callId: 'call-5' })).state;
- assert.equal(talkState.place, 'side', 'Call Coach lives in the side panel unless set otherwise'); assert.equal(talkState.talk.share, 80); assert.deepEqual(plain(talkState.talk.range), [15, 70]);
- assert.deepEqual(plain(talkState.talk.cue), { kind: 'talk', key: 'much:0', text: 'You talked 80% of the last 9 minutes', why: 'In this kind of call aim for 70% or less. Ask a question and listen.' });
+ assert.equal(talkState.talk.share, 80); assert.deepEqual(plain(talkState.talk.range), [0, 40]);
+ assert.deepEqual(plain(talkState.talk.cue), { kind: 'talk', key: 'much:0', text: 'You talked 80% of the last 9 minutes', why: 'In this kind of call aim for 40% or less. Ask a question and listen.' });
  const pushedBefore = tabMessages.length;
  await piece('part', 0, 0, false, 'talk', { callId: 'call-5' }); await settle();
  assert.equal(tabMessages.length, pushedBefore + 1, 'every piece of the call brings the Meet tab the new talk time');
- storage.meetTalk = false; storage.meetCoachPlace = 'page';
+ storage.meetTalk = false;
  talkState = (await ask({ type: 'meetCoachGet', callId: 'call-5' })).state;
- assert.equal(talkState.talk, null); assert.equal(talkState.place, 'page');
- delete storage.meetTalk; delete storage.meetCoachPlace;
+ assert.equal(talkState.talk, null);
+ delete storage.meetTalk;
  await ask({ type: 'meetDiscard', callId: 'call-5' });
- // With the checklist off the AI still suggests but ticks nothing; with both off it is never asked.
+ // Suggestions off: no check at all, whatever an old checklist setting says (nothing is sent, nothing is paid).
  context.crypto.randomUUID = () => 'call-2';
- storage.meetChecklist = false; storage.meetTypes = {};
+ storage.meetChecklist = true; storage.meetSuggest = false;
  await ask({ type: 'meetStart', title: 'Lead call', code: 'sug-gest-ion' });
  db.calls.set('call-2', { ...db.calls.get('call-2'), startedAt: Date.now() - 5 * 60000, turns: [{ speaker: 'p0:speaker_1', t: 0, end: 90000, text: 'queremos empezar pronto con las redes '.repeat(12) }] });
- chatAnswer = '{"covered":["c1"],"suggest":true,"kind":"ask","text":"Pregunta por su presupuesto","why":"","confidence":0.9}';
  const before = chats.length;
  await context.SuperChromeCallsBackground.suggest('call-2');
- call = db.calls.get('call-2');
- assert.equal(chats.length, before + 1); assert.equal(call.coach.items[0].done, false); assert.equal(call.suggestions.length, 1);
- assert.equal((await ask({ type: 'meetCoachGet', callId: 'call-2' })).state.checklist, false);
- chats.length = 1;
- storage.meetSuggest = false; db.calls.set('call-2', { ...db.calls.get('call-2'), suggestWords: 0 });
+ assert.equal(chats.length, before, 'suggestions off: no check');
+ // An old "checklist off" no longer stops the AI from ticking: there is no such setting any more.
+ storage.meetChecklist = false; delete storage.meetSuggest;
+ chatAnswer = '{"covered":["c1"],"suggest":true,"kind":"ask","text":"Pregunta por su presupuesto","why":"","confidence":0.9}';
  await context.SuperChromeCallsBackground.suggest('call-2');
- assert.equal(chats.length, 1, 'both switched off: no check');
- storage.meetChecklist = true;
+ call = db.calls.get('call-2');
+ assert.equal(chats.length, before + 1); assert.equal(call.coach.items[0].done, true); assert.equal(call.suggestions.length, 1);
+ delete storage.meetChecklist;
  await ask({ type: 'meetDiscard', callId: 'call-2' });
+ // Rejoining after screenshots were taken: the recorder hears how many, so the limit holds for the whole call.
+ context.crypto.randomUUID = () => 'call-6';
+ await ask({ type: 'meetStart', title: 'Shots', code: 'sho-tss-hot' });
+ db.calls.set('call-6', { ...db.calls.get('call-6'), shotCount: 5, lastAudioAt: Date.now() });
+ assert.deepEqual(plain(await ask({ type: 'meetStart', title: 'Shots', code: 'sho-tss-hot' })).shots, 5);
+ await ask({ type: 'meetDiscard', callId: 'call-6' });
  storage.aiKeys = {};
  assert.equal((await ask({ type: 'meetStart', title: 'x' })).ok, false);
 
@@ -500,8 +425,8 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(d.getElementById('meet-show-bar').hidden, false, 'a hidden recording bar can be shown again');
  assert.match(d.getElementById('meet-calls').textContent, /Valentina.*38 min.*New/);
  assert.ok(popupSent.includes('callsSeen'), 'opening the popup clears the new-transcript state');
- assert.equal(d.getElementById('meet-setup').hidden, false, 'not set up yet: the two steps show');
- assert.deepEqual([...d.querySelectorAll('.meet-steps li')].map(li => li.dataset.done), ['false', 'false']);
+ assert.equal(d.getElementById('meet-setup').hidden, false, 'not set up yet: the one step shows');
+ assert.deepEqual([...d.querySelectorAll('.meet-steps li')].map(li => li.dataset.done), ['false'], 'playbooks are not a step: Call Coach works out each call by itself');
  assert.equal(d.querySelectorAll('#meet-app input, #meet-app select').length, 0, 'the popup holds no settings: they live on the Calls page');
  d.getElementById('meet-setup-go').click(); d.getElementById('meet-open-transcripts').click(); d.getElementById('meet-open-playbooks').click(); d.getElementById('meet-open-settings').click(); d.querySelector('#meet-calls button').click();
  assert.deepEqual(plain(opened), ['calls.html', 'calls.html#transcripts', 'calls.html#playbooks', 'calls.html#settings', 'calls.html#c'].map(u => 'chrome-extension://id/' + u));
@@ -528,8 +453,8 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   for (const file of ['calls-transcribe.js', 'calls-playbooks.js', 'calls.js', 'calls-app.js']) page.eval(read(file));
   await settle(20);
   const pd = page.document, $ = id => pd.getElementById(id);
-  // Setup: two steps, shown until both are done.
-  assert.equal($('setup').hidden, false); assert.equal($('step-key').dataset.done, 'false'); assert.equal($('step-playbooks').dataset.done, 'false');
+  // Setup: one step, the key. Playbooks are optional.
+  assert.equal($('setup').hidden, false); assert.equal($('step-key').dataset.done, 'false'); assert.equal($('step-playbooks'), null);
   assert.equal($('meet-key-hint').textContent, 'Not set'); assert.equal($('meet-record').checked, false);
   $('meet-record').checked = true; $('meet-record').dispatchEvent(new page.Event('change'));
   await settle(5);
@@ -543,13 +468,14 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.deepEqual(plain(requested), { origins: ['https://ai-gateway.vercel.sh/*'] }); assert.equal(checked, 'https://ai-gateway.vercel.sh/v1/credits');
   assert.equal(stored.meetRecord, true); assert.equal(stored.aiKeys.gateway, 'vck_good');
   assert.equal($('step-key').dataset.done, 'true'); assert.equal($('meet-key-hint').textContent, '••••good'); assert.equal($('meet-record').checked, true);
-  assert.equal($('setup').hidden, false, 'one step left');
-  // Talk time and where Call Coach shows: on, and the side panel, unless changed.
-  assert.equal($('meet-talk').checked, true); assert.equal($('meet-place').value, 'side');
+  assert.equal($('setup').hidden, true, 'the key is all it takes');
+  // Talk time and Ask about the call: on unless changed. No side panel, checklist or place to pick.
+  assert.equal($('meet-talk').checked, true); assert.equal($('meet-ask').checked, true);
+  assert.equal($('meet-place'), null); assert.equal($('open-side'), null); assert.equal($('meet-checklist'), null);
   $('meet-talk').checked = false; $('meet-talk').dispatchEvent(new page.Event('change')); await settle(3); assert.equal(stored.meetTalk, false);
-  $('meet-place').value = 'page'; $('meet-place').dispatchEvent(new page.Event('change')); await settle(3); assert.equal(stored.meetCoachPlace, 'page');
+  $('meet-ask').checked = false; $('meet-ask').dispatchEvent(new page.Event('change')); await settle(3); assert.equal(stored.meetAsk, false);
   // Playbooks: the prompt for the user's AI, pasted playbooks, and the check once there are some.
-  pd.querySelector('#step-playbooks .copy-prompt').click();
+  pd.querySelector('.hero .copy-prompt').click();
   await settle(5);
   assert.match(copied, /^I use SuperChrome/); assert.match(copied, /## Playbook: <short name>/); assert.match(copied, /- \[Open\] <something to do at the start>/); assert.match(copied, /folder named "private" in SuperChrome's extension folder/); assert.match(copied, /## Playbook: Sales or discovery call\nUse when:/);
   assert.doesNotMatch(copied, /playbooks I already have/); assert.equal(page.location.hash, '#playbooks'); assert.equal(pd.body.dataset.view, 'playbooks'); assert.equal($('prompt-box').hidden, true);
@@ -560,19 +486,13 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.equal(stored.meetPlaybooks, $('own').value); assert.equal($('saved').textContent, 'Saved');
   assert.equal($('nav-playbooks-done').hidden, false); assert.match($('kinds-note').textContent, /^6 kinds of call, 1 of them yours/);
   assert.deepEqual([...pd.querySelectorAll('#kinds li')].map(li => [li.firstChild.textContent, li.hasAttribute('data-own')]).at(-1), ['🟡 Mine', true]);
-  assert.equal($('setup').hidden, true, 'both steps done: the setup goes away');
   pd.querySelector('.hero .copy-prompt').click(); await settle(5);
   assert.match(copied, /These are the playbooks I already have[\s\S]*## Playbook: 🟡 Mine/, 'the prompt carries the playbooks there are, to improve them');
-  // "Start with the built-in ones" also counts as set up.
-  stored.meetPlaybooks = ''; for (const f of changed) f({ meetPlaybooks: { newValue: '' } }, 'local'); await settle(10);
-  assert.equal($('setup').hidden, false); $('use-builtin').click(); await settle(10);
-  assert.equal(stored.meetPlaybooksDefault, true); assert.equal($('setup').hidden, true);
-  // Settings: every switch saves; the side panel opens in this window.
+  // Settings: every switch saves.
   page.location.hash = '#settings'; await settle(5);
   assert.equal(pd.body.dataset.view, 'settings'); assert.equal(pd.querySelector('.nav a[aria-current=page]').dataset.view, 'settings');
-  for (const [id, key] of [['meet-shots', 'meetShots'], ['meet-checklist', 'meetChecklist'], ['meet-suggest', 'meetSuggest']]) { assert.equal($(id).checked, true); $(id).checked = false; $(id).dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored[key], false); }
+  for (const [id, key] of [['meet-shots', 'meetShots'], ['meet-suggest', 'meetSuggest']]) { assert.equal($(id).checked, true); $(id).checked = false; $(id).dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored[key], false); }
   $('meet-record').checked = false; $('meet-record').dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored.meetRecord, false);
-  $('open-side').click(); await settle(5); assert.deepEqual(plain(pageSent.at(-1)), { type: 'sidePanel', windowId: 5 });
   // Transcripts: calls by day, the time on the clock, the first 50 turns and more on request.
   page.location.hash = '#transcripts'; await settle(10);
   assert.deepEqual([...pd.querySelectorAll('#list .day')].map(li => li.textContent).slice(0, 1), ['Today']); assert.equal(pd.querySelectorAll('#list button').length, 2);
@@ -589,7 +509,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
 
  const manifest = JSON.parse(read('manifest.json'));
  assert.ok(manifest.permissions.includes('notifications') && manifest.permissions.includes('unlimitedStorage'));
- assert.ok(manifest.permissions.includes('sidePanel')); assert.equal(manifest.side_panel.default_path, 'coach.html'); assert.ok(fs.existsSync(path.join(dir, 'coach.html')));
+ assert.ok(!manifest.permissions.includes('sidePanel') && !manifest.side_panel, 'no side panel'); assert.ok(!fs.existsSync(path.join(dir, 'coach.html')) && !fs.existsSync(path.join(dir, 'meet-coach-open.js')));
  assert.ok(manifest.optional_host_permissions.includes('https://ai-gateway.vercel.sh/*'));
  assert.ok(manifest.content_scripts.some(c => c.matches.includes('https://meet.google.com/*') && c.js.includes('meet-recorder.js')));
  // The audio of the other people is caught from Meet's own call connection, not from its page.
@@ -617,20 +537,19 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   const roots = [], attach = page.Element.prototype.attachShadow;
   page.Element.prototype.attachShadow = function () { const root = attach.call(this, { mode: 'open' }); roots.push(root); return root; };
   const sentToBg = [];
-  let panelState = { cues: true, checklist: true, type: 'Sales', source: 'title', types: ['Any call', 'Sales'], generic: 'Any call', purpose: '', plannedMin: 45, followups: [{ who: 'Patricia', mine: false, what: 'Ask her partner', when: '' }, { who: 'You', mine: true, what: 'Send the sample', when: 'today' }],
-   items: [{ id: 'c1', stage: 'Open', text: 'Introduce yourself', done: true, by: 'ai' }, { id: 'c2', stage: 'Discover', text: 'What they tried before', done: false }, { id: 'c3', stage: 'Close', text: 'Next step with a date', done: false }],
-   cue: { i: 0, t: 30000, kind: 'ask', text: 'Pregunta cuándo le responde su socio', why: 'A promise without a date' } };
-  let listener = null;
-  page.chrome = { runtime: { sendMessage: (m, cb) => { sentToBg.push(m); cb(/CoachGet$|^coachGet$/.test(m.type) ? { ok: true, state: structuredClone(panelState) } : { ok: true, state: null }); }, onMessage: { addListener: f => { listener = f; } } }, storage: { local: { get: async d => d, set: async () => {} } } };
+  let panelState = { cues: true, ask: true, talk: null, answer: null, cue: { i: 0, t: 30000, kind: 'ask', text: 'Pregunta cuándo le responde su socio', why: 'A promise without a date' } };
+  let listener = null, reply = null;
+  page.chrome = { runtime: { sendMessage: (m, cb) => { sentToBg.push(m); if (m.type === 'meetCoachAsk' && !m.close) { reply = cb; return; } cb(m.type === 'meetCoachGet' ? { ok: true, state: structuredClone(panelState) } : { ok: true, state: null }); }, onMessage: { addListener: f => { listener = f; } } } };
   page.eval(read('theme.js')); page.eval(read('meet-coach.js'));
-  await page.SuperChromeMeetCoach.start({ callId: 'c', startedAt: Date.now() - 60000 });
+  const coach = page.SuperChromeMeetCoach;
+  await coach.start({ callId: 'c', startedAt: Date.now() - 60000 });
   const root = roots.at(-1), q = sel => root.querySelector(sel), all = sel => [...root.querySelectorAll(sel)];
-  assert.ok(page.document.querySelector('superchrome-call-coach'), 'the panel is on the page');
-  assert.match(page.document.querySelector('superchrome-call-coach').style.cssText, /position: fixed/, 'on the Meet page the host takes no room');
-  // Small on purpose: one suggestion and the field to ask. The checklist, promises and the kind of call stay behind the scenes.
-  assert.equal(q('select'), null); assert.equal(q('.stage'), null); assert.equal(q('.follow'), null); assert.equal(q('.rate'), null); assert.equal(q('.talk'), null);
-  assert.match(q('.time').textContent, /^1:0\d \/ 45$/);
+  const hostEl = page.document.querySelector('superchrome-call-coach');
+  assert.ok(hostEl, 'Call Coach is on the page'); assert.match(hostEl.style.cssText, /position: fixed/, 'the host takes no room');
+  // No panel: no header, checklist, kind of call, purpose, talk meter or promises. Just what hangs under the bar.
+  for (const sel of ['.head', 'select', 'textarea', '.stage', '.follow', '.rate', '.talk', '.time']) assert.equal(q(sel), null, sel);
   assert.equal(q('.cue').hidden, false); assert.equal(q('.cue .text').textContent, 'Pregunta cuándo le responde su socio'); assert.equal(q('.cue .why').textContent, 'A promise without a date');
+  assert.equal(q('.ask').hidden, true, 'the field opens from the Ask button on the bar'); assert.equal(coach.canAsk(), true); assert.equal(coach.askOpen(), false);
   // A suggestion only closes; closed, it is kept as not helpful at that moment.
   assert.deepEqual(all('.cue button').map(b => b.getAttribute('aria-label')), ['Close this suggestion']);
   q('.cue button.close').click();
@@ -643,195 +562,87 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   assert.equal(q('.cue').hidden, false);
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null } });
   assert.equal(q('.cue').hidden, true);
-  // Ask about this call: Enter sends, the answer shows with its times set apart, only the last one, and it closes.
-  assert.equal(q('.answer').hidden, true); assert.equal(q('form input').placeholder, 'Ask about this call'); assert.equal(q('button.send').disabled, true);
-  let reply = null; const sendNow = page.chrome.runtime.sendMessage;
-  page.chrome.runtime.sendMessage = (m, cb) => { if (/Ask$|^coachAsk$/.test(m.type)) { sentToBg.push(m); reply = cb; return; } sendNow(m, cb); };
+  // Ask: the bar's button opens the field, focused; Enter sends; the answer shows with its times set apart.
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 3, text: 'Sigue aquí' } } });
+  assert.equal(coach.toggleAsk(), true); assert.equal(q('.ask').hidden, false); assert.equal(root.activeElement, q('form input')); assert.equal(coach.askOpen(), true);
+  assert.equal(q('form input').placeholder, 'Ask about this call'); assert.equal(q('button.send').disabled, true); assert.equal(q('.answer').hidden, true);
   q('form input').value = '¿Qué dijo del presupuesto?'; q('form input').dispatchEvent(new page.Event('input'));
   assert.equal(q('button.send').disabled, false);
-  q('form input').value = '¿Qué dijo del presupuesto?'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
   const firstId = sentToBg.at(-1).id; assert.ok(firstId);
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, question: '¿Qué dijo del presupuesto?' });
   assert.equal(q('form input').value, ''); assert.equal(q('.answer').hidden, false); assert.equal(q('.answer .q').textContent, '¿Qué dijo del presupuesto?'); assert.equal(q('.answer .a').textContent, 'Looking through the call…');
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null, ask: true, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', pending: true } } });
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', pending: true } } });
   assert.equal(q('.answer .a').textContent, 'Looking through the call…', 'waiting, from the background');
-  reply({ ok: true, state: { ...panelState, cue: null, ask: true, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', a: 'Unos 1,5 millones [12:40], y decide finanzas [14:05].' } } });
+  reply({ ok: true, state: { ...panelState, cue: null, answer: { id: firstId, t: 1, q: '¿Qué dijo del presupuesto?', a: 'Unos 1,5 millones [12:40], y decide finanzas [14:05].' } } });
   await settle();
   assert.equal(q('.answer .a').textContent, 'Unos 1,5 millones 12:40, y decide finanzas 14:05.'); assert.deepEqual(all('.answer .ts').map(t => t.textContent), ['12:40', '14:05']);
   q('.answer button.close').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: firstId, close: true }); assert.equal(q('.answer').hidden, true);
-  // Closing a question while it waits closes that one: a later question still shows.
+  assert.equal(q('.ask').hidden, false, 'the field stays open');
+  // Closing a question while it waits closes that one: its answer does not come back.
   q('form input').value = 'Primera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
   const waitingId = sentToBg.at(-1).id, firstReply = reply;
   q('.answer button.close').click();
   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: waitingId, close: true }); assert.equal(q('.answer').hidden, true);
-  firstReply({ ok: true, state: { ...panelState, cue: null, ask: true, answer: { id: waitingId, t: 2, q: 'Primera', a: 'Respuesta', closed: true } } }); await settle();
+  firstReply({ ok: true, state: { ...panelState, cue: null, answer: { id: waitingId, t: 2, q: 'Primera', a: 'Respuesta', closed: true } } }); await settle();
   assert.equal(q('.answer').hidden, true, 'its answer does not come back');
   q('form input').value = 'Otra'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
   reply({ ok: false, error: 'No answer this time. Try again.' }); await settle();
   assert.equal(q('.answer .a').textContent, 'No answer this time. Try again.'); assert.ok(q('.answer').hasAttribute('data-error'));
-  q('.answer button.close').click(); assert.equal(q('.answer').hidden, true);
-  // Typing in the field never reaches Meet's shortcuts; Escape there clears it and leaves the suggestion alone.
+  // The Ask button again closes the field, and the answer on show with it.
+  assert.equal(coach.toggleAsk(), false); assert.equal(q('.ask').hidden, true); assert.equal(coach.askOpen(), false);
+  // Typing in the field never reaches Meet's shortcuts; Escape there closes the field and leaves the suggestion alone.
   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 5, text: 'Aquí sigue' } } });
+  coach.toggleAsk();
   let meetHeard = 0; page.document.addEventListener('keydown', () => { meetHeard++; }, true);
-  q('form input').focus(); q('form input').value = 'abc';
+  q('form input').value = 'abc';
   q('form input').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'a', bubbles: true, composed: true }));
   assert.equal(meetHeard, 0, 'Meet never hears keys typed in the field');
   q('form input').dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
-  assert.equal(q('form input').value, ''); assert.equal(q('button.send').disabled, true); assert.equal(q('.cue').hidden, false);
-  page.chrome.runtime.sendMessage = sendNow;
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null, ask: false } });
-  assert.equal(q('.body').hidden, true, 'asking switched off: no field');
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: null } });
-  // The button to the side panel; while the side panel shows, the panel on the page hides.
-  q('.head button.icon:not(.fold)').click();
-  assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSide' });
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, side: true, cue: { ...panelState.cue, i: 6, text: 'En el panel lateral' } } });
-  assert.equal(page.document.querySelector('superchrome-call-coach').style.display, 'none');
+  assert.equal(q('form input').value, ''); assert.equal(q('.ask').hidden, true); assert.equal(q('.cue').hidden, false);
+  // Closing the box while a question waits closes that question too: the box does not come back by itself.
+  coach.toggleAsk(); q('form input').value = 'Espera'; q('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
+  const pendingId = sentToBg.at(-1).id, pendingReply = reply;
+  assert.equal(coach.toggleAsk(), false); assert.equal(q('.ask').hidden, true); assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachAsk', callId: 'c', id: pendingId, close: true });
+  pendingReply({ ok: true, state: { ...panelState, cue: null, answer: { id: pendingId, t: 3, q: 'Espera', a: 'Ya', closed: true } } }); await settle();
+  assert.equal(q('.ask').hidden, true, 'its answer does not open the box again');
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, cue: { ...panelState.cue, i: 5, text: 'Aquí sigue' } } });
+  // Hiding the recording bar hides Call Coach too, and Escape then closes nothing.
+  coach.setHidden(true); assert.equal(hostEl.style.display, 'none');
   const before = sentToBg.length; page.dispatchEvent(new page.KeyboardEvent('keydown', { key: 'Escape' }));
-  assert.equal(sentToBg.length, before, 'Escape on the Meet page does not close what the side panel shows');
-  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, side: false } });
-  assert.equal(page.document.querySelector('superchrome-call-coach').style.display, '');
-  // Little planned time left says so once, with what is still open at the end of the playbook.
-  await page.SuperChromeMeetCoach.start({ callId: 'c', startedAt: Date.now() - 13 * 60000 });
-  const late = roots.at(-1);
-  panelState = { ...panelState, plannedMin: 15, cue: null };
-  listener({ type: 'meetCoach', callId: 'c', state: structuredClone(panelState) });
-  assert.match(late.querySelector('.cue .text').textContent, /^2 minutes left$/); assert.match(late.querySelector('.cue .why').textContent, /Still open: Next step with a date/); assert.ok(late.querySelector('.cue').hasAttribute('data-warn'));
-  assert.equal(late.querySelector('.time').hasAttribute('data-low'), true);
-  late.querySelector('.cue button.close').click(); assert.equal(late.querySelector('.cue').hidden, true); assert.notEqual(sentToBg.at(-1).action, 'cue', 'a time reminder is not kept as an answer');
-  late.querySelector('.fold').click();
-  assert.equal(late.querySelector('.panel').hasAttribute('data-collapsed'), true);
-  page.SuperChromeMeetCoach.stop();
-  assert.equal(page.document.querySelector('superchrome-call-coach'), null, 'gone when the recording stops');
-  // The same panel in Chrome's side panel: it is the page, talks with its own message names, and has no move or fold buttons.
-  await page.SuperChromeMeetCoach.start({ callId: 'c', startedAt: Date.now() - 60000, side: true });
-  const sideRoot = roots.at(-1), sideHost = page.document.querySelector('superchrome-call-coach');
-  assert.equal(sentToBg.findLast(m => /Get$/.test(m.type)).type, 'coachGet'); assert.ok(sideHost.hasAttribute('data-side')); assert.match(sideHost.style.cssText, /position: static/);
-  assert.equal(sideRoot.querySelector('.fold').hidden, true); let closed = 0; page.close = () => { closed++; };
-  sideRoot.querySelector('.head button.icon:not(.fold)').click(); assert.equal(closed, 1, 'its button closes the side panel, which brings the panel back onto the call');
-  sideRoot.querySelector('form input').value = 'x'; sideRoot.querySelector('form').dispatchEvent(new page.Event('submit', { cancelable: true }));
-  assert.equal(sentToBg.at(-1).type, 'coachAsk');
-  page.SuperChromeMeetCoach.stop();
-  // The side panel page: it closes by itself when the call it was showing is over, and only then.
-  {
-   const side = new JSDOM('<!doctype html><body><div id="empty"><b id="empty-title"></b><p id="empty-text"></p><button id="last"></button></div></body>', { runScripts: 'outside-only' }).window;
-   let live = { ok: true, callId: null, last: null }, started = 0, closedSide = 0, check = null;
-   side.chrome = { runtime: { sendMessage: async () => { if (!live) throw new Error('asleep'); return live; }, connect: () => ({ onDisconnect: { addListener() {} } }) }, windows: { getCurrent: async () => ({ id: 42 }) } };
-   side.SuperChromeMeetCoach = { start: async () => { started++; side.document.body.append(side.document.createElement('superchrome-call-coach')); }, stop: () => side.document.querySelector('superchrome-call-coach')?.remove() };
-   side.setInterval = f => { check = f; return 1; }; side.close = () => { closedSide++; };
-   side.eval(read('coach.js')); await settle();
-   assert.equal(closedSide, 0, 'opened with no call on, it stays'); assert.equal(side.document.getElementById('empty').hidden, false);
-   live = { ok: true, callId: 'c', startedAt: Date.now(), state: { cues: true, checklist: true } }; await check(); await settle();
-   assert.equal(started, 1); assert.equal(side.document.getElementById('empty').hidden, true);
-   live = null; await check(); await settle();
-   assert.equal(closedSide, 0, 'a background that does not answer is not the end of the call');
-   live = { ok: true, callId: 'c', startedAt: Date.now(), state: { cues: true, checklist: true } }; await check(); await settle();
-   live = { ok: true, callId: null, last: { id: 'c', title: 'Call' } }; await check(); await settle();
-   assert.equal(closedSide, 1, 'the call ended: the side panel closes');
-  }
-  // Call Coach set to live in the side panel: on the call it is a small bar that opens the side panel.
+  assert.equal(sentToBg.length, before, 'hidden: Escape closes nothing');
+  coach.setHidden(false); assert.equal(hostEl.style.display, '');
+  // Asking switched off: no field, and the bar offers no Ask.
+  listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, ask: false } });
+  assert.equal(coach.canAsk(), false); coach.toggleAsk(); assert.equal(q('.ask').hidden, true);
+  coach.stop();
+  assert.equal(page.document.querySelector('superchrome-call-coach'), null, 'gone when the recording stops'); assert.equal(coach.canAsk(), false);
+  // Suggestions, asking and talk time all off: nothing at all. Talk time alone still shows its nudges.
+  panelState = { ...panelState, cues: false, ask: false, talk: null };
+  await coach.start({ callId: 'c', startedAt: Date.now() - 60000 });
+  assert.equal(page.document.querySelector('superchrome-call-coach'), null);
+  panelState = { ...panelState, talk: { share: 50, cue: null } };
+  await coach.start({ callId: 'c', startedAt: Date.now() - 60000 });
+  assert.ok(page.document.querySelector('superchrome-call-coach'), 'talk time alone'); coach.stop();
   // Talk time: a nudge once per moment, at most one every 10 minutes, never kept as an answer.
   {
    const talkNow = { last: 700, you: 400, others: 300, share: 57, recentShare: 80, longest: 140, run: 0, range: [25, 50], cue: { kind: 'talk', key: 'much:1', text: 'You talked 80% of the last 10 minutes', why: 'Aim for 50% or less.' } };
-   panelState = { ...panelState, plannedMin: 0, cue: null, place: 'side', talk: talkNow };
-   await page.SuperChromeMeetCoach.start({ callId: 'c', startedAt: Date.now() - 12 * 60000 });
-   const r = roots.at(-1), panel = r.querySelector('.panel');
-   assert.ok(panel.hasAttribute('data-compact') && panel.hasAttribute('data-collapsed'), 'only the small bar shows on the call');
-   assert.equal(r.querySelector('.head button.icon:not(.fold)').getAttribute('aria-label'), 'Open Call Coach in the side panel');
-   r.querySelector('.head strong').click();
-   assert.deepEqual(plain(sentToBg.at(-1)), { type: 'meetCoachSide' }, 'a click on the bar opens the side panel');
-   assert.equal(r.querySelector('.cue').hidden, false); assert.equal(r.querySelector('.cue .text').textContent, 'You talked 80% of the last 10 minutes');
-   r.querySelector('.cue button.close').click(); assert.equal(r.querySelector('.cue').hidden, true);
+   panelState = { ...panelState, cues: true, ask: true, cue: null, talk: talkNow };
+   await coach.start({ callId: 'c', startedAt: Date.now() - 12 * 60000 });
+   const r = roots.at(-1);
+   assert.equal(r.querySelector('.cue').hidden, false); assert.equal(r.querySelector('.cue .text').textContent, 'You talked 80% of the last 10 minutes'); assert.ok(r.querySelector('.cue').hasAttribute('data-warn'));
+   const n = sentToBg.length; r.querySelector('.cue button.close').click(); assert.equal(r.querySelector('.cue').hidden, true); assert.equal(sentToBg.length, n, 'a talk nudge is not kept as an answer');
    listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, talk: { ...talkNow, cue: { ...talkNow.cue, key: 'run:600', text: 'You have talked for 2 minutes without a break' } } } });
    assert.equal(r.querySelector('.cue').hidden, true, 'one talk nudge per 10 minutes');
-   listener({ type: 'meetCoach', callId: 'c', state: { ...panelState, place: 'page' } });
-   assert.equal(panel.hasAttribute('data-compact'), false, 'set to the Meet call: the full panel');
-   page.SuperChromeMeetCoach.stop();
+   coach.stop();
   }
-  // On the Meet page: the first click on a meeting opens the side panel (Chrome allows it only from a click), once;
-  // before joining, a button names the kind of call the call will start as.
-  {
-   const meet = new JSDOM('<!doctype html><body><button id="mic"></button><button id="leave" aria-label="Leave call"></button></body>', { runScripts: 'outside-only', url: 'https://meet.google.com/tra-inin-gse', pretendToBeVisual: true }).window;
-   const toBg = []; let clicks = null, settingsNow = { meetRecord: true, aiKeys: { gateway: 'k' } };
-   const realAdd = meet.document.addEventListener.bind(meet.document);
-   meet.document.addEventListener = (type, f, o) => { if (type === 'click') clicks = f; else realAdd(type, f, o); };
-   meet.document.title = 'Meet - Sales and Communication Training';
-   let fromBg = null, micStops = 0;
-   meet.chrome = { runtime: { sendMessage: (m, cb) => { toBg.push(m); cb(m.type === 'meetUpcoming' && !m.gone ? { ok: true, type: 'Training or presentation', source: 'title' } : { ok: true }); }, onMessage: { addListener: f => { fromBg = f; } } }, storage: { local: { get: async d => ({ ...d, ...settingsNow }) }, onChanged: { addListener() {} } } };
-   meet.setInterval = () => 0; meet.Blob = Blob; // jsdom's Blob cannot be read back
-   Object.defineProperty(meet.navigator, 'mediaDevices', { value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => { micStops++; } }] }) } });
-   meet.MediaRecorder = class { constructor(stream, options) { this.state = 'inactive'; this.mimeType = options?.mimeType || 'audio/webm'; this.on = {}; } static isTypeSupported() { return true; }
-    addEventListener(type, f) { (this.on[type] ||= []).push(f); } start() { this.state = 'recording'; }
-    stop() { this.state = 'inactive'; for (const f of this.on.dataavailable || []) f({ data: new meet.Blob(['voice']) }); for (const f of this.on.stop || []) f(); } };
-   const meetRoots = [], meetAttach = meet.Element.prototype.attachShadow;
-   meet.Element.prototype.attachShadow = function () { const root = meetAttach.call(this, { mode: 'open' }); meetRoots.push(root); return root; };
-   const leave = meet.document.getElementById('leave'); leave.remove();
-   meet.eval(read('theme.js')); meet.eval(read('call-site.js')); meet.eval(read('meet-coach-open.js')); await settle();
-   assert.deepEqual(plain(toBg.at(-1)), { type: 'meetUpcoming', code: 'tra-inin-gse', title: 'Sales and Communication Training' });
-   // Saying what the call is about: this page records the microphone Meet already has, and hands the recording over.
-   const dictate = action => new Promise(r => assert.equal(fromBg({ type: 'coachDictate', action }, {}, r), true));
-   assert.deepEqual(plain(await dictate('start')), { ok: true });
-   const spoken = await dictate('stop');
-   assert.equal(spoken.ok, true, JSON.stringify(spoken)); assert.equal(Buffer.from(spoken.data, 'base64').toString(), 'voice'); assert.match(spoken.mime, /audio\/webm/);
-   assert.equal(micStops, 1, 'the microphone is let go');
-   assert.deepEqual(plain(await dictate('stop')), { ok: true, data: '' });
-   await dictate('start'); assert.deepEqual(plain(await dictate('cancel')), { ok: true, data: '' }); assert.equal(micStops, 2, 'cancelled: nothing kept');
-   assert.equal(fromBg({ type: 'other' }, {}, () => {}), undefined, 'other messages are not answered here');
-   const chip = meetRoots.at(-1).querySelector('button');
-   assert.equal(chip.textContent, 'Call Coach: Training or presentationChange'); assert.match(chip.getAttribute('aria-label'), /Open the side panel to change the kind of call/);
-   clicks({ isTrusted: false, target: meet.document.getElementById('mic') }); assert.equal(toBg.filter(m => m.type === 'meetCoachSide').length, 0, 'only a real click');
-   clicks({ isTrusted: true, target: meet.document.getElementById('mic') }); clicks({ isTrusted: true, target: meet.document.getElementById('mic') });
-   assert.equal(toBg.filter(m => m.type === 'meetCoachSide').length, 1, 'once per meeting: closed by hand, it stays closed');
-   chip.click(); assert.equal(toBg.filter(m => m.type === 'meetCoachSide').length, 2, 'the button always opens it');
-   meet.document.body.append(leave); await meet.SuperChromeCoachOpen.tick();
-   assert.deepEqual(plain(toBg.at(-1)), { type: 'meetUpcoming', gone: true }, 'joined: no longer waiting'); assert.equal(meet.document.querySelector('superchrome-coach-next').hidden, true);
-   // Set to show on the Meet call: no side panel, no button.
-   const other = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', url: 'https://meet.google.com/abc-defg-hij' }).window;
-   let otherClicks = null; const otherSent = [];
-   other.document.addEventListener = (type, f) => { if (type === 'click') otherClicks = f; };
-   other.chrome = { runtime: { sendMessage: (m, cb) => { otherSent.push(m); cb({ ok: true }); } }, storage: { local: { get: async d => ({ ...d, meetRecord: true, aiKeys: { gateway: 'k' }, meetCoachPlace: 'page' }) }, onChanged: { addListener() {} } } };
-   other.setInterval = () => 0; other.eval(read('call-site.js')); other.eval(read('meet-coach-open.js')); await settle();
-   otherClicks({ isTrusted: true, target: other.document.body });
-   assert.deepEqual(otherSent, [], 'nothing opens, nothing waits');
-  }
-  // The side panel before joining: the call this window waits to join, its kind of call and what it covers; you pick another.
-  {
-   const side = new JSDOM(read('coach.html'), { runScripts: 'outside-only' }).window;
-   const sideSent = []; let check = null;
-   const next = { code: 'tra-inin-gse', title: 'Sales and Communication Training', type: 'Training or presentation', source: 'title', types: ['Any call', 'Training or presentation'], generic: 'Any call', purpose: 'Learn how she sells', items: [{ stage: 'Open', text: 'What you should know after it' }, { stage: 'Learn', text: 'A real example' }] };
-   const reply = m => (m.type === 'coachPick' ? { ok: true, next: { ...next, type: m.name, source: 'you', items: [{ stage: 'Open', text: 'Agree on the goal of the call' }] } } : m.type === 'coachPurpose' ? { ok: true }
-    : m.type === 'coachDictate' ? (m.action === 'stop' ? { ok: true, text: 'y cómo cierra' } : { ok: true }) : { ok: true, callId: null, next, last: null });
-   side.chrome = { runtime: { sendMessage: async m => { sideSent.push(m); return reply(m); }, connect: () => ({ onDisconnect: { addListener() {} } }) }, windows: { getCurrent: async () => ({ id: 42 }) } };
-   side.SuperChromeMeetCoach = { start: async () => {}, stop: () => {} };
-   side.setInterval = f => { check ??= f; return 1; };
-   side.eval(read('coach.js')); await settle(); await check(); await settle();
-   const d = side.document;
-   assert.equal(sideSent.at(-1).windowId, 42, 'it asks for the call in its own window');
-   assert.equal(d.getElementById('next').hidden, false); assert.equal(d.getElementById('empty').hidden, true);
-   assert.equal(d.getElementById('next-title').textContent, 'Sales and Communication Training'); assert.equal(d.getElementById('next-type').value, 'Training or presentation');
-   assert.equal(d.getElementById('next-source').textContent, 'From the title of the meeting.');
-   assert.deepEqual([...d.querySelectorAll('#next-items h2')].map(h => h.textContent), ['Open', 'Learn']);
-   assert.equal(d.querySelector('#next-type option').textContent, 'Any call (no playbook)');
-   d.getElementById('next-type').value = 'Any call'; d.getElementById('next-type').dispatchEvent(new side.Event('change')); await settle();
-   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachPick', code: 'tra-inin-gse', name: 'Any call', windowId: 42 });
-   assert.match(d.getElementById('next-source').textContent, /^Without one, the checklist is only the goal and the next steps/); assert.equal(d.querySelector('#next-items li').textContent, 'Agree on the goal of the call');
-   // What the call is about: what was saved shows; you write more, it is saved; or you say it.
-   const box = d.getElementById('next-purpose');
-   assert.equal(box.value, 'Learn how she sells');
-   box.value = 'Learn how she sells to banks'; box.dispatchEvent(new side.Event('change')); await settle();
-   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachPurpose', code: 'tra-inin-gse', text: 'Learn how she sells to banks' }); assert.equal(d.getElementById('next-saved').textContent, 'Saved');
-   const sayIt = d.getElementById('next-say');
-   sayIt.click(); await settle();
-   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachDictate', action: 'start', windowId: 42 });
-   assert.ok(sayIt.hasAttribute('data-recording')); assert.match(sayIt.textContent, /^Stop 0:0\d$/); assert.match(d.getElementById('next-say-status').textContent, /Listening/);
-   sayIt.click(); await settle();
-   assert.ok(sideSent.some(m => m.type === 'coachDictate' && m.action === 'stop'));
-   assert.equal(box.value, 'Learn how she sells to banks y cómo cierra', 'what you said is added to what you wrote');
-   assert.deepEqual(plain(sideSent.at(-1)), { type: 'coachPurpose', code: 'tra-inin-gse', text: 'Learn how she sells to banks y cómo cierra' });
-   assert.equal(sayIt.hasAttribute('data-recording'), false); assert.equal(sayIt.textContent, 'Say it');
-  }
+  // The recording bar: Recording, the time, Ask, Hide and Discard. No Stop: the recording ends with the call.
+  const recorder = read('meet-recorder.js');
+  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
+  assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
+  assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
+  assert.match(recorder, /SHOT_FIRST_MS = 2 \* 60 \* 1000, SHOT_EVERY_MS = 15 \* 60 \* 1000, SHOT_MAX = 5/, 'a few screenshots per call');
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');
   const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
@@ -846,6 +657,6 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   }
  }
  assert.ok(fs.existsSync(path.join(dir, 'icons/apps/meet.svg')));
- console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup, the Calls page with setup, playbooks, settings and paged transcripts) and Call Coach (playbooks, checklist, follow-ups, suggestions that close or leave once asked, ask about the call, panel, side panel, contrast).');
+ console.log('PASS: Meet call transcripts (diarized final pass, live parts, progress badge and tab updates, rename, resume, skip, errors, popup, the Calls page with setup, playbooks, settings and paged transcripts) and Call Coach (playbooks picked quietly, what the call is about guessed from it and your recent calls, suggestions that close or leave once asked, ask about the call from the recording bar, contrast).');
  process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

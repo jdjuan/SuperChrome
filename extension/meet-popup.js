@@ -1,5 +1,5 @@
 (() => {
- // Google Meet panel: what is happening now, the two setup steps until they are done, the latest calls,
+ // Google Meet panel: what is happening now, the one setup step (the AI key) until it is done, the latest calls,
  // and three doors into the Calls page (calls.html), where transcripts, playbooks and settings live.
  const $ = id => document.getElementById(id);
  const panel = $('meet-app');
@@ -16,13 +16,13 @@
  async function hasKey() {
   try { return !!settings.aiKeys?.gateway && await chrome.permissions.contains({ origins: [ORIGIN] }); } catch { return false; }
  }
- // Set up means: a key to transcribe with, and playbooks (your own, or the built-in ones you chose to start with).
+ // Set up means a key to transcribe with. Playbooks are optional: Call Coach works out each call by itself.
  async function paint() {
-  const key = await hasKey(), playbooks = !!(settings.meetPlaybooks || '').trim() || !!fileText.trim() || settings.meetPlaybooksDefault === true;
-  $('meet-step-key').dataset.done = String(key); $('meet-step-playbooks').dataset.done = String(playbooks);
-  setup.hidden = key && playbooks;
-  $('meet-setup-go').textContent = key || playbooks ? 'Finish setting up' : 'Set up';
-  $('meet-setup-go').dataset.where = key ? 'playbooks' : '';
+  const key = await hasKey();
+  $('meet-step-key').dataset.done = String(key);
+  setup.hidden = key;
+  $('meet-setup-go').textContent = 'Set up';
+  $('meet-setup-go').dataset.where = '';
   state.textContent = !key ? 'Recording, coach, key' : settings.meetRecord ? 'Recording is on' : 'Recording is off';
  }
  $('meet-setup-go').addEventListener('click', event => page(event.currentTarget.dataset.where));

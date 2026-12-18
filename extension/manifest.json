@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.47.0",
+  "version": "3.48.0",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet and Zoom call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -12,12 +12,8 @@
     "scripting",
     "downloads",
     "notifications",
-    "unlimitedStorage",
-    "sidePanel"
+    "unlimitedStorage"
   ],
-  "side_panel": {
-    "default_path": "coach.html"
-  },
   "host_permissions": [
     "https://cdn.syndication.twimg.com/*"
   ],
@@ -173,7 +169,6 @@
         "theme.js",
         "call-site.js",
         "meet-coach.js",
-        "meet-coach-open.js",
         "meet-recorder.js"
       ],
       "run_at": "document_idle"
