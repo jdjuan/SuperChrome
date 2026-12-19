@@ -58,5 +58,14 @@
  openExt.onclick=e=>{e.preventDefault();chrome.tabs.create({url:`chrome://extensions/?id=${chrome.runtime.id}`});};
  check.onclick=async()=>{if(!box.hidden){box.hidden=true;return;}if(latest&&newer(latest.version,current))box.hidden=false;await refresh(true);if(latest&&newer(latest.version,current))box.hidden=false;};
  document.addEventListener('click',e=>{if(!box.hidden&&!e.target.closest('.updates'))box.hidden=true;});
- checkDisk().then(found=>{if(!found)refresh();});
+ // Open the update box by itself the first time a version is seen, or when the update notification was clicked.
+ async function offer(){
+  if(!latest||!newer(latest.version,current))return;
+  const s=await chrome.storage.local.get({updateAlerts:true,superChromeOpenUpdateBox:false,superChromeUpdateBoxShown:''});
+  if(s.updateAlerts===false)return;
+  if(!s.superChromeOpenUpdateBox&&s.superChromeUpdateBoxShown===latest.version)return;
+  box.hidden=false;
+  await chrome.storage.local.set({superChromeOpenUpdateBox:false,superChromeUpdateBoxShown:latest.version});
+ }
+ checkDisk().then(async found=>{if(found)return;await refresh();await offer();}).catch(()=>{});
 })();

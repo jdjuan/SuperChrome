@@ -81,7 +81,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    // Kept small so the logo stays visible: a red dot while recording, the percentage while transcribing,
    // "!" when a transcript needs attention. Nothing once it is ready (the popup and Meet tab say so).
    const recording = calls.find(c => c.status === 'recording'), working = calls.find(c => c.status === 'transcribing'), failed = calls.find(c => c.status === 'error' && !c.seen);
-   const [text, color] = recording ? ['●', '#d93025'] : working ? [progressOf(working).percent + '%', '#254fd1'] : failed ? ['!', '#b62e45'] : ['', '#254fd1'];
+   const [text, color] = recording ? ['●', '#d93025'] : working ? [progressOf(working).percent + '%', '#254fd1'] : failed ? ['!', '#b62e45'] : [globalThis.superChromeUpdateBadge?.text || '', globalThis.superChromeUpdateBadge?.color || '#254fd1']; // otherwise "NEW" when an update is out
    await chrome.action.setBadgeBackgroundColor({ color });
    await chrome.action.setBadgeText({ text });
   } catch { /* the badge is a convenience */ }
@@ -511,5 +511,5 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  });
  chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
  badge();
- globalThis.SuperChromeCallsBackground = { handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState };
+ globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState };
 })();
