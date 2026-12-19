@@ -1,13 +1,14 @@
 // Update alerts: without opening the popup, notice when a new SuperChrome release is out.
 // Shows "NEW" on the toolbar icon and one Chrome notification per version. Clicking either
 // opens the popup with the update box ready, where "Copy update prompt" hands the job to an AI.
-// Uses the popup's daily cache (superChromeUpdateCache), so GitHub is asked at most once a day.
+// Asks GitHub every time Chrome starts, and otherwise at most every 6 hours (cache shared with the popup).
 (() => {
   const API = 'https://api.github.com/repos/jdjuan/SuperChrome/releases/latest';
   const ROOT = 'https://github.com/jdjuan/SuperChrome/releases';
-  const DAY = 86400000, NOTE = 'superchrome-update';
+  const MAX_AGE = 6 * 3600000, // reuse GitHub's answer for 6 hours; Chrome starting always asks fresh
+    NOTE = 'superchrome-update';
   const current = chrome.runtime.getManifest().version;
-  let lastRun = 0, running = null, again = false;
+  let lastRun = 0, running = null, again = false, againFresh = false;
 
   const parts = v => /^\d+(\.\d+){0,3}$/.test(v) ? v.split('.').map(Number) : null;
   function newer(a, b) { a = parts(a); b = parts(b); if (!a || !b) return false; for (let i = 0; i < 4; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return false; }
@@ -21,7 +22,7 @@
   async function latestRelease(force) {
     const { superChromeUpdateCache: cache } = await chrome.storage.local.get('superChromeUpdateCache');
     const age = Date.now() - (cache?.checkedAt || 0);
-    if (!force && cache && age >= 0 && age < DAY) return cache.release || null;
+    if (!force && cache && age >= 0 && age < MAX_AGE) return cache.release || null;
     const started = Date.now();
     try {
       const response = await fetch(API, { credentials: 'omit', cache: 'no-store', headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
@@ -81,15 +82,16 @@
     return available;
   }
 
-  // Events wake the service worker often; check at most every 10 minutes (the cache keeps GitHub to once a day).
+  // Events wake the service worker often; check at most every 10 minutes (the cache keeps GitHub to every 6 hours).
   // now: skip the 10-minute wait (a setting or the cache changed). It never forces a GitHub request.
-  function check(now = false) {
-    if (running) { if (now) again = true; return running; }
+  // fresh: ask GitHub even if the saved answer is recent (Chrome just started or SuperChrome was updated).
+  function check(now = false, fresh = false) {
+    if (running) { if (now) again = true; if (fresh) againFresh = true; return running; }
     if (!now && Date.now() - lastRun < 600000) return Promise.resolve();
     lastRun = Date.now();
-    running = evaluate().catch(() => null).finally(() => {
+    running = evaluate(fresh).catch(() => null).finally(() => {
       running = null;
-      if (again) { again = false; check(true); } // something changed mid-check: look again
+      if (again) { const f = againFresh; again = againFresh = false; check(true, f); } // something changed mid-check: look again
     });
     return running;
   }
@@ -164,7 +166,8 @@
     // The popup's own check or the Update alerts switch: repaint without asking GitHub again.
     if (area === 'local' && (changes.updateAlerts || changes.superChromeUpdateCache)) check(true);
   });
-  chrome.runtime.onStartup.addListener(() => check());
+  chrome.runtime.onStartup.addListener(() => check(true, true));
+  chrome.runtime.onInstalled?.addListener(() => check(true, true));
   chrome.windows.onFocusChanged.addListener(id => { if (id !== chrome.windows.WINDOW_ID_NONE) check(); });
   chrome.tabs.onActivated.addListener(() => check());
   globalThis.SuperChromeUpdateAlerts = { check, evaluate, newer, versionOf };

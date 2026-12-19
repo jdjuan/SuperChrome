@@ -7,7 +7,7 @@ function load(store,release,opt={}){
  const st={fetches:0,badge:'',title:'',notes:[],cleared:0,popups:0,listeners:{}};const on=n=>({addListener:f=>st.listeners[n]=f});
  const ctx={Date,AbortSignal:{timeout:()=>undefined},Promise,
   fetch:async u=>{if(u==='manifest.json')return{json:async()=>({version:opt.disk||'3.3.0'})};st.fetches++;if(opt.during)await opt.during();return{ok:true,json:async()=>release}},
-  chrome:{runtime:{id:'me',getManifest:()=>({version:'3.3.0'}),getURL:p=>p,onStartup:on('startup'),onMessage:on('message'),lastError:null,connectNative:()=>{const port={sent:[],l:{},onMessage:{addListener:f=>port.l.msg=f},onDisconnect:{addListener:f=>port.l.dis=f},postMessage:m=>{port.sent.push(m);opt.native?.(port);},disconnect:()=>{}};st.port=port;return port;}},
+  chrome:{runtime:{id:'me',getManifest:()=>({version:'3.3.0'}),getURL:p=>p,onStartup:on('startup'),onInstalled:on('installed'),onMessage:on('message'),lastError:null,connectNative:()=>{const port={sent:[],l:{},onMessage:{addListener:f=>port.l.msg=f},onDisconnect:{addListener:f=>port.l.dis=f},postMessage:m=>{port.sent.push(m);opt.native?.(port);},disconnect:()=>{}};st.port=port;return port;}},
    storage:{local:{get:async k=>typeof k==='string'?{[k]:store[k]}:{...k,...store},set:async s=>Object.assign(store,s),remove:async ks=>ks.forEach(k=>delete store[k])},onChanged:on('changed')},
    action:{setBadgeText:async o=>st.badge=o.text,setBadgeBackgroundColor:async()=>{},setTitle:async o=>st.title=o.title,openPopup:async()=>st.popups++},
    notifications:{create:async(id,o)=>{if(opt.blocked)throw Error('blocked');st.notes.push(o.title);},clear:()=>st.cleared++,onClicked:on('click'),onButtonClicked:on('button')},
@@ -41,6 +41,11 @@ function load(store,release,opt={}){
  store={};t=load(store,rel('3.4.0'),{native:p=>p.l.msg({ok:true,installed:false,version:'3.4.0',message:'Already up to date.'})});await tick();
  t.listeners.button('superchrome-update');await tick();assert.equal(store.superChromeUpdateJob.state,'current');assert.equal(store.superChromeJustUpdated,undefined,'nothing installed: no restart');
  store={superChromeJustUpdated:'3.3.0',superChromeUpdateJob:{state:'done'}};t=load(store,rel('3.3.0'));await tick();assert.equal(t.notes.join(),'SuperChrome is now v3.3.0');assert.equal(store.superChromeJustUpdated,undefined);
+ // Chrome starting asks GitHub even when the saved answer is only minutes old (the reported bug).
+ store={superChromeUpdateCache:{checkedAt:Date.now(),release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,0);assert.equal(t.badge,'');
+ t.listeners.startup();await tick();assert.equal(t.fetches,1,'startup asks GitHub fresh');assert.equal(t.badge,'NEW');assert.equal(t.notes.join(),'SuperChrome v3.4.0 is ready');
+ store={superChromeUpdateCache:{checkedAt:Date.now()-7*3600000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,1,'a saved answer older than 6 hours is refreshed');
+ assert.ok(t.listeners.installed);
  assert.ok(t.listeners.focus&&t.listeners.tab&&t.listeners.startup);
- console.log('PASS: update alerts show NEW and notify once per version, reuse the daily cache, open the popup from the notification, stop when switched off, ignore untrusted or older releases or ones already on disk, respect the switch mid-check, retry blocked notifications, no extra GitHub requests on setting changes; Update now runs the helper, explains a missing or old helper, and confirms after the restart.');
+ console.log('PASS: update alerts show NEW and notify once per version, reuse the daily cache, open the popup from the notification, stop when switched off, ignore untrusted or older releases or ones already on disk, respect the switch mid-check, retry blocked notifications, no extra GitHub requests on setting changes; Chrome starting always asks GitHub, saved answers last 6 hours; Update now runs the helper, explains a missing or old helper, and confirms after the restart.');
 })().catch(e=>{console.error(e);process.exit(1)});
