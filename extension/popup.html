@@ -8,7 +8,9 @@
 <button id="check-updates" class="upd" data-s="ok"><i class="upd-dot"></i><span id="update-label">SuperChrome</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path class="upd-refresh" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/><path class="upd-down" d="M6 9l6 6 6-6"/></svg></button>
 <div id="update-box" class="updbox" hidden>
 <p id="update-status" role="status"></p>
-<button id="copy-update-prompt" class="primary" hidden>Copy update prompt</button>
+<button id="update-now" class="primary" hidden>Update now</button>
+<button id="copy-update-prompt" hidden>Copy update prompt</button>
+<p id="update-now-status" class="upd-note" role="status" hidden></p>
 <ol id="update-steps" hidden>
 <li>Paste the prompt into your AI assistant (Claude Code, Codex…).</li>
 <li>When it's done, click back into Chrome. SuperChrome finishes updating by itself.</li>
@@ -203,7 +205,7 @@
 <p id="calendar-notion-status" role="status"></p>
 </section>
 <section id="update-alerts-panel" class="card tool">
-<div class="tool-head"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></span><label class="toggle"><span><strong>Update alerts</strong><small>When a new SuperChrome version is out, the toolbar icon shows NEW and Chrome sends one notification. Click either to copy the update prompt for your AI assistant.</small></span><input id="update-alerts" type="checkbox" disabled></label></div>
+<div class="tool-head"><span class="ic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></span><label class="toggle"><span><strong>Update alerts</strong><small>When a new SuperChrome version is out, the toolbar icon shows NEW and Chrome sends one notification. Click <em>Update now</em> to install it in one click with the SuperChrome helper, or copy the update prompt for your AI assistant.</small></span><input id="update-alerts" type="checkbox" disabled></label></div>
 <p id="update-alerts-status" role="status"></p>
 </section>
 <section id="hide-elements" class="card tool">

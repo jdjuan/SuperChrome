@@ -2,7 +2,7 @@
  const API='https://api.github.com/repos/jdjuan/SuperChrome/releases/latest';
  const ROOT='https://github.com/jdjuan/SuperChrome/releases';
  const current=chrome.runtime.getManifest().version;
- const status=document.getElementById('update-status'),copy=document.getElementById('copy-update-prompt'),check=document.getElementById('check-updates'),reload=document.getElementById('reload-superchrome'),steps=document.getElementById('update-steps'),openExt=document.getElementById('open-extensions'),label=document.getElementById('update-label'),box=document.getElementById('update-box');
+ const status=document.getElementById('update-status'),copy=document.getElementById('copy-update-prompt'),check=document.getElementById('check-updates'),reload=document.getElementById('reload-superchrome'),steps=document.getElementById('update-steps'),openExt=document.getElementById('open-extensions'),label=document.getElementById('update-label'),box=document.getElementById('update-box'),now=document.getElementById('update-now'),nowStatus=document.getElementById('update-now-status');
  let latest=null,busy=false,forced=false;
  // The header pill shows the version; it turns into "Update to vX" and opens the update dropdown when one is out.
  const pill=(state,text,title)=>{check.dataset.s=state;label.textContent=text;check.title=title||'';};
@@ -18,7 +18,7 @@
   return {version,url:asset.browser_download_url,checksum:base+'SHA256SUMS.txt'};
  }
  function render(r){
-  latest=r;copy.hidden=!newer(r.version,current);
+  latest=r;copy.hidden=!newer(r.version,current);now.hidden=copy.hidden;
   status.textContent=copy.hidden?`v${current} · Up to date`:`v${r.version} available · Installed v${current}`;
   if(!copy.hidden){pill('new',`Update to v${r.version}`,'A new version is ready');return;}
   box.hidden=true;
@@ -43,17 +43,26 @@
  }
  copy.onclick=async()=>{
   if(!latest||!newer(latest.version,current))return;
-  const prompt=`Update my existing SuperChrome extension from ${current} to ${latest.version} in Chrome and/or Brave. Download ${latest.url} and ${latest.checksum}. Verify the ZIP against SHA-256 before using it, and inspect the manifest and bundled sources. Find the existing installed extension folder; ask me for its location if needed. Back up the folder, then replace extension files IN PLACE using the folder containing manifest.json from the ZIP. Do not uninstall the extension, clear browser storage, overwrite unrelated files or change its manifest key. Preserve extension ID ${chrome.runtime.id} and browser preferences. The ZIP includes a helper subfolder; keep any existing helper and native-host registrations working, and only update them if needed after review. Do NOT try to reload the extension yourself (browsers block automation on chrome://extensions). Copy manifest.json LAST, after every other file. SuperChrome notices its new files and reloads itself within seconds the next time Chrome is focused or a tab changes. Then tell me exactly: "Done. Click back into Chrome and SuperChrome finishes updating by itself. Refresh any open websites. If the SuperChrome popup still shows a 'Finish updating' button, click it." After I confirm, check that the popup shows v${latest.version}, the ID is unchanged, and settings remain. Do not claim success just because files were extracted. Follow your tool approval requirements. No security setting changes, credentials or browser cookies are needed.`;
+  const prompt=`Update my existing SuperChrome extension from ${current} to ${latest.version} in Chrome and/or Brave. Download ${latest.url} and ${latest.checksum}. Verify the ZIP against SHA-256 before using it, and inspect the manifest and bundled sources. Find the existing installed extension folder; ask me for its location if needed. Back up the folder, then replace extension files IN PLACE using the folder containing manifest.json from the ZIP. Do not uninstall the extension, clear browser storage, overwrite unrelated files or change its manifest key. Preserve extension ID ${chrome.runtime.id} and browser preferences. The ZIP includes helper/host.py. If the SuperChrome helper (native messaging host io.jdjuan.local_video) is installed, replace its host.py with the bundled one after review, keeping the installed file's first (shebang) line and its native-host registration, so future updates are one click. Otherwise leave helpers alone. Also write the absolute path of the extension folder (the one containing manifest.json) as the only line of ~/.superchrome/extension-folder, creating the folder if needed, so the helper can find SuperChrome for one-click updates. Do NOT try to reload the extension yourself (browsers block automation on chrome://extensions). Copy manifest.json LAST, after every other file. SuperChrome notices its new files and reloads itself within seconds the next time Chrome is focused or a tab changes. Then tell me exactly: "Done. Click back into Chrome and SuperChrome finishes updating by itself. Refresh any open websites. If the SuperChrome popup still shows a 'Finish updating' button, click it." After I confirm, check that the popup shows v${latest.version}, the ID is unchanged, and settings remain. Do not claim success just because files were extracted. Follow your tool approval requirements. No security setting changes, credentials or browser cookies are needed.`;
   try{await navigator.clipboard.writeText(prompt);status.textContent='Prompt copied. Now:';steps.hidden=false;}catch{status.textContent='Copy failed. Try again.';}
  };
  // An unpacked extension serves its files from disk, so a newer manifest here means the update is installed but not yet loaded.
  async function checkDisk(){
   try{
    const m=await (await fetch(chrome.runtime.getURL('manifest.json'),{cache:'no-store'})).json();
-   if(m.version&&m.version!==current){document.body.classList.add('update-only');reload.hidden=false;reload.textContent=`Finish updating to v${m.version}`;copy.hidden=true;steps.hidden=true;check.hidden=true;status.textContent='';return true;}
+   if(m.version&&m.version!==current){document.body.classList.add('update-only');reload.hidden=false;reload.textContent=`Finish updating to v${m.version}`;copy.hidden=true;now.hidden=true;steps.hidden=true;check.hidden=true;status.textContent='';return true;}
   }catch{}
   return false;
  }
+ // One click: the local helper downloads, verifies and installs the release, then SuperChrome restarts itself.
+ function showJob(j){
+  if(!j||Date.now()-(j.at||0)>600000){nowStatus.hidden=true;now.disabled=false;now.textContent='Update now';return;}
+  nowStatus.hidden=false;nowStatus.textContent=j.message||'';nowStatus.dataset.s=j.state;
+  now.disabled=j.state!=='error';now.textContent={running:'Updating…',done:'Restarting…',current:'Up to date'}[j.state]||'Try again';
+ }
+ chrome.storage.local.get('superChromeUpdateJob').then(s=>showJob(s.superChromeUpdateJob)).catch(()=>{});
+ chrome.storage.onChanged?.addListener((c,area)=>{if(area==='local'&&c.superChromeUpdateJob)showJob(c.superChromeUpdateJob.newValue);});
+ now.onclick=()=>{if(!latest||!newer(latest.version,current))return;showJob({state:'running',message:'Starting the update…',at:Date.now()});chrome.runtime.sendMessage({type:'superChromeUpdateNow'}).catch(()=>showJob({state:'error',message:'Couldn’t start. Use Copy update prompt.',at:Date.now()}));};
  reload.onclick=()=>chrome.runtime.reload();
  openExt.onclick=e=>{e.preventDefault();chrome.tabs.create({url:`chrome://extensions/?id=${chrome.runtime.id}`});};
  check.onclick=async()=>{if(!box.hidden){box.hidden=true;return;}if(latest&&newer(latest.version,current))box.hidden=false;await refresh(true);if(latest&&newer(latest.version,current))box.hidden=false;};

@@ -72,7 +72,8 @@
         await chrome.notifications.create(NOTE, {
           type: 'basic', iconUrl: 'icons/128.png', priority: 1,
           title: `SuperChrome v${available} is ready`,
-          message: `You have v${current}. Click to get the update prompt for your AI assistant.`
+          message: `You have v${current}. Update now, or click for the update prompt.`,
+          buttons: [{ title: 'Update now' }]
         });
         await chrome.storage.local.set({ superChromeUpdateNotified: available }); // only once it was shown
       } catch { /* macOS may block Chrome notifications; the badge still shows it */ }
@@ -98,6 +99,61 @@
     try { await chrome.action.openPopup(); }
     catch { chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') }); }
   }
+
+  // ---- One-click update through the local helper (native messaging, no new permission) -----------
+  // The helper downloads the latest release, checks its SHA-256, backs up and replaces the files in place
+  // (or runs git pull in a git checkout). self-update-background.js then sees the new manifest and reloads.
+  const HELPER = 'io.jdjuan.local_video';
+  let installing = null;
+  const job = value => chrome.storage.local.set({ superChromeUpdateJob: { ...value, at: Date.now() } }).catch(() => {});
+  function explainHelperError(text) {
+    if (/Unknown action/i.test(text)) return 'Your SuperChrome helper is from before one-click updates. Use Copy update prompt this time; it also updates the helper, so next time is one click.';
+    if (/not found|forbidden|Access to the specified native messaging host/i.test(text)) return 'One-click updates need the SuperChrome helper, which isn’t set up. Use Copy update prompt instead.';
+    return text || 'The update stopped before it finished. Nothing was changed if no files were copied.';
+  }
+  function installUpdate() {
+    if (installing) return installing;
+    installing = new Promise(resolve => {
+      let done = false;
+      job({ state: 'running', message: 'Starting the update…' });
+      let port;
+      try { port = chrome.runtime.connectNative(HELPER); }
+      catch (error) { job({ state: 'error', message: explainHelperError(error.message) }); return resolve(false); }
+      port.onMessage.addListener(async result => {
+        if (typeof result.ok !== 'boolean') { if (result.message) job({ state: 'running', message: result.message }); return; }
+        done = true; port.disconnect();
+        if (!result.ok) { await job({ state: 'error', message: explainHelperError(result.error || result.message) }); return resolve(false); }
+        if (result.installed === false) { await job({ state: 'current', message: result.message || 'Already up to date.' }); return resolve(true); }
+        await chrome.storage.local.set({ superChromeJustUpdated: result.version || '' });
+        await job({ state: 'done', message: result.message || 'Installed. SuperChrome restarts itself now.' });
+        globalThis.checkForInstalledUpdate?.(true); // reload as soon as the new manifest is stable
+        resolve(true);
+      });
+      port.onDisconnect.addListener(() => {
+        if (!done) { job({ state: 'error', message: explainHelperError(chrome.runtime.lastError?.message || '') }); resolve(false); }
+      });
+      port.postMessage({ action: 'update' });
+    }).finally(() => { installing = null; });
+    return installing;
+  }
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
+    // From the popup, or the popup opened in a tab when the toolbar popup can't open; never from websites.
+    if (message?.type !== 'superChromeUpdateNow' || sender.id !== chrome.runtime.id || (sender.tab && !String(sender.url || '').startsWith(chrome.runtime.getURL('popup.html')))) return;
+    installUpdate(); respond({ ok: true });
+  });
+  chrome.notifications?.onButtonClicked.addListener(async id => {
+    if (id !== NOTE) return;
+    chrome.notifications.clear(id);
+    if (!await installUpdate()) openUpdate(); // show what went wrong, with the prompt as the fallback
+  });
+  // After the reload: say it worked, once.
+  (async () => {
+    const { superChromeJustUpdated: v } = await chrome.storage.local.get('superChromeJustUpdated');
+    if (!v) return;
+    await chrome.storage.local.remove(['superChromeJustUpdated', 'superChromeUpdateJob']);
+    if (v !== current) return;
+    try { await chrome.notifications.create('superchrome-updated', { type: 'basic', iconUrl: 'icons/128.png', title: `SuperChrome is now v${current}`, message: 'Refresh open websites to use the new version.' }); } catch {}
+  })().catch(() => {});
 
   chrome.notifications?.onClicked.addListener(id => {
     if (id !== NOTE) return;
