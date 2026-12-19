@@ -29,7 +29,7 @@
   if(busy)return;busy=true;check.disabled=true;forced=force;
   try{
    const {superChromeUpdateCache:cache}=await chrome.storage.local.get('superChromeUpdateCache');
-   if(!force&&cache&&Date.now()-cache.checkedAt>=0&&Date.now()-cache.checkedAt<21600000){if(cache.release)render(validate(cache.release));else{status.textContent=`v${current} · Check unavailable`;pill('err',`v${current}`,'Update check unavailable. Click to retry');}return;}
+   if(!force&&cache&&Date.now()-cache.checkedAt>=0&&Date.now()-cache.checkedAt<60000){if(cache.release)render(validate(cache.release));else{status.textContent=`v${current} · Check unavailable`;pill('err',`v${current}`,'Update check unavailable. Click to retry');}return;}
    status.textContent='Checking updates…';pill('checking','Checking…');
    const response=await fetch(API,{credentials:'omit',cache:'no-store',headers:{Accept:'application/vnd.github+json'},signal:AbortSignal.timeout(8000)});
    if(!response.ok)throw Error('Check unavailable');

@@ -11,7 +11,7 @@ function load(store,release,opt={}){
    storage:{local:{get:async k=>typeof k==='string'?{[k]:store[k]}:{...k,...store},set:async s=>Object.assign(store,s),remove:async ks=>ks.forEach(k=>delete store[k])},onChanged:on('changed')},
    action:{setBadgeText:async o=>st.badge=o.text,setBadgeBackgroundColor:async()=>{},setTitle:async o=>st.title=o.title,openPopup:async()=>st.popups++},
    notifications:{create:async(id,o)=>{if(opt.blocked)throw Error('blocked');st.notes.push(o.title);},clear:()=>st.cleared++,onClicked:on('click'),onButtonClicked:on('button')},
-   windows:{WINDOW_ID_NONE:-1,onFocusChanged:on('focus')},tabs:{onActivated:on('tab'),create:()=>{}}}};
+   windows:{WINDOW_ID_NONE:-1,onFocusChanged:on('focus'),onCreated:on('created')},tabs:{onActivated:on('tab'),create:()=>{}}}};
  ctx.globalThis=ctx;vm.runInNewContext(src,ctx);st.ctx=ctx;return st;
 }
 (async()=>{
@@ -42,10 +42,12 @@ function load(store,release,opt={}){
  t.listeners.button('superchrome-update');await tick();assert.equal(store.superChromeUpdateJob.state,'current');assert.equal(store.superChromeJustUpdated,undefined,'nothing installed: no restart');
  store={superChromeJustUpdated:'3.3.0',superChromeUpdateJob:{state:'done'}};t=load(store,rel('3.3.0'));await tick();assert.equal(t.notes.join(),'SuperChrome is now v3.3.0');assert.equal(store.superChromeJustUpdated,undefined);
  // Chrome starting asks GitHub even when the saved answer is only minutes old (the reported bug).
- store={superChromeUpdateCache:{checkedAt:Date.now(),release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,0);assert.equal(t.badge,'');
+ store={superChromeUpdateCache:{checkedAt:Date.now()-5*60000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,0);assert.equal(t.badge,'');
  t.listeners.startup();await tick();assert.equal(t.fetches,1,'startup asks GitHub fresh');assert.equal(t.badge,'NEW');assert.equal(t.notes.join(),'SuperChrome v3.4.0 is ready');
- store={superChromeUpdateCache:{checkedAt:Date.now()-7*3600000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,1,'a saved answer older than 6 hours is refreshed');
+ store={superChromeUpdateCache:{checkedAt:Date.now()-2*3600000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,1,'a saved answer older than an hour is refreshed');
+ store={superChromeUpdateCache:{checkedAt:Date.now()-5*60000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();t.listeners.created();await tick();assert.equal(t.fetches,1,'a new window asks GitHub fresh');assert.equal(t.badge,'NEW');
+ t.listeners.created();await tick();assert.equal(t.fetches,1,'but not twice within a minute');
  assert.ok(t.listeners.installed);
  assert.ok(t.listeners.focus&&t.listeners.tab&&t.listeners.startup);
- console.log('PASS: update alerts show NEW and notify once per version, reuse the daily cache, open the popup from the notification, stop when switched off, ignore untrusted or older releases or ones already on disk, respect the switch mid-check, retry blocked notifications, no extra GitHub requests on setting changes; Chrome starting always asks GitHub, saved answers last 6 hours; Update now runs the helper, explains a missing or old helper, and confirms after the restart.');
+ console.log('PASS: update alerts show NEW and notify once per version, reuse the daily cache, open the popup from the notification, stop when switched off, ignore untrusted or older releases or ones already on disk, respect the switch mid-check, retry blocked notifications, no extra GitHub requests on setting changes; Chrome starting always asks GitHub, a new window asks fresh, saved answers last an hour; Update now runs the helper, explains a missing or old helper, and confirms after the restart.');
 })().catch(e=>{console.error(e);process.exit(1)});
