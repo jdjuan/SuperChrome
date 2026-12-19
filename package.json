@@ -1,6 +1,6 @@
 {
   "name": "superchrome",
-  "version": "3.50.7",
+  "version": "3.50.8",
   "private": true,
   "description": "Personal Chrome toolkit",
   "scripts": {

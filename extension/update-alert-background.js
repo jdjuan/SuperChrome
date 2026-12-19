@@ -80,7 +80,20 @@
         await chrome.storage.local.set({ superChromeUpdateNotified: available }); // only once it was shown
       } catch { /* macOS may block Chrome notifications; the badge still shows it */ }
     }
+    await offerPopup(available);
     return available;
+  }
+
+  // Notifications can be blocked (macOS, Chrome settings), so SuperChrome also opens its own popup with the
+  // update ready, once per version. Chrome only opens it over a focused window; otherwise it tries on the next focus.
+  async function offerPopup(version) {
+    const { superChromeUpdatePopped } = await chrome.storage.local.get({ superChromeUpdatePopped: '' });
+    if (!version || superChromeUpdatePopped === version || !chrome.action.openPopup) return;
+    try {
+      await chrome.storage.local.set({ superChromeOpenUpdateBox: true });
+      await chrome.action.openPopup();
+      await chrome.storage.local.set({ superChromeUpdatePopped: version });
+    } catch { /* no focused window yet */ }
   }
 
   // Events wake the service worker often; check at most every 10 minutes (the cache keeps GitHub to hourly).
@@ -171,7 +184,11 @@
   // On macOS, closing the last window leaves Chrome running, so a new window counts as starting again.
   chrome.windows.onCreated.addListener(() => check(true, true));
   chrome.runtime.onInstalled?.addListener(() => check(true, true));
-  chrome.windows.onFocusChanged.addListener(id => { if (id !== chrome.windows.WINDOW_ID_NONE) check(); });
+  chrome.windows.onFocusChanged.addListener(id => {
+    if (id === chrome.windows.WINDOW_ID_NONE) return;
+    check();
+    if (globalThis.superChromeUpdateBadge?.version) offerPopup(globalThis.superChromeUpdateBadge.version).catch(() => {});
+  });
   chrome.tabs.onActivated.addListener(() => check());
   globalThis.SuperChromeUpdateAlerts = { check, evaluate, newer, versionOf };
   check();
