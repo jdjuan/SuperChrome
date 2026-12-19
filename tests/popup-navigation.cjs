@@ -23,8 +23,8 @@ for(const [url,id] of [
   ['https://youtu.be/abc','youtube-tab'],
   ['https://www.netflix.com/watch/123','netflix-tab'],
   ['https://twitter.com/home','x-tab'],
-  ['https://cineb.st/movie','tools-tab'],
-  ['chrome://extensions','tools-tab']
+  ['https://cineb.st/movie','meet-tab'],
+  ['chrome://extensions','meet-tab']
 ]) active(page(url),id);
 
 const w=page('https://www.instagram.com/p/example/');
@@ -65,7 +65,8 @@ assert.ok(netflix.querySelector('#video-rewind-enabled'));
 d.getElementById('netflix-tab').dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',bubbles:true}));
 active(w,'tools-tab');
 d.getElementById('tools-tab').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
-active(w,'instagram-tab');
+active(w,'meet-tab');
+assert.equal(d.querySelector('.strip [role=tab]').id,'meet-tab','Google Meet is first');
 const ids=[...d.querySelectorAll('[id]')].map(element=>element.id);
 assert.equal(new Set(ids).size,ids.length);
 console.log('PASS: app routing, keyboard navigation, contextual controls, tile explanations and shared tool state.');
