@@ -11,7 +11,9 @@
 //    SuperChrome knows, or a player went silent again by itself. Saved as instagramAudioHealth.
 (() => {
   if (!/(^|\.)instagram\.com$/.test(location.hostname)) return;
-  const ICON = 'svg[aria-label="Audio is muted"], svg[aria-label="Audio is playing"]', MUTED = 'svg[aria-label="Audio is muted"]';
+  // Labels change with Instagram's language ("El audio está silenciado" in Spanish), so the icons are also matched by shape.
+  const MUTED = 'svg[aria-label="Audio is muted"], svg:has(> path[d^="M1.5 13.3c"])';
+  const ICON = MUTED + ', svg[aria-label="Audio is playing"], svg:has(> path[d^="M16.636 7.028"])';
   const HEALTH = 'data-superchrome-audio-health', VERIFY_MS = 1500, MISSING_MS = 3000, PLAYER_PX = 300;
   const PLAYER_PAGES = /^\/(reels?|p|stories)\//; // pages whose main video always has Instagram's audio button
   const version = (() => { try { return chrome.runtime.getManifest().version; } catch { return ''; } })();

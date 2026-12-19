@@ -41,7 +41,8 @@
     return r.width >= 120 && r.height >= 120 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
   };
   // Instagram labels the icon "Share" in the feed and "Share Post" in open posts; hidden duplicates are ignored.
-  const SHARE = 'svg[aria-label="Share"], svg[aria-label="Share Post"]';
+  // Other languages label it differently ("Compartir"), so the paper-plane shape (current and older drawing) also counts.
+  const SHARE = 'svg[aria-label="Share"], svg[aria-label="Share Post"], svg:has(> line[x1="7.488"][y2="7.641"]), svg:has(> polygon[points^="11.698 20.334"])';
   const sharesIn = scope => [...scope.querySelectorAll(SHARE)].filter(svg => svg.getBoundingClientRect().width > 0);
   function mediaAnchor(media, kind) {
     // A post or open dialog with a single Share button is unambiguous, even with neighbouring slides or preloaded videos.
@@ -50,6 +51,12 @@
     for (const scope of scopes) {
       const shares = scope ? sharesIn(scope) : [];
       if (shares.length === 1) return slotAfter(shares[0], scope);
+    }
+    // A post opened as its own page has no article: its action row is the page's only Share button,
+    // and the post's media sits above it ("More posts" thumbnails sit below and are skipped).
+    if (!scopes[0] && !scopes[1] && /^\/(?:[\w.]+\/)?(p|reel)\/[^/]+/.test(location.pathname)) {
+      const main = media.closest('main'), shares = main ? sharesIn(main) : [];
+      if (shares.length === 1 && media.getBoundingClientRect().top < shares[0].getBoundingClientRect().top) return slotAfter(shares[0], main);
     }
     // Photos outside a post (profile grids) never get a button. Reels pages stack several video posts: walk out to the first container holding only this video.
     if (!scopes[0] && !scopes[1] && kind === 'image') return null;
