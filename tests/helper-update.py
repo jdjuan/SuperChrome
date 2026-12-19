@@ -40,7 +40,7 @@ def run(zipdata,checksum=None,git=False,release='3.5.0',installed='3.4.0',fail_o
    if 'pull' in args:(ext/'manifest.json').write_text(json.dumps({'version':release,'key':KEY}))
    return R
   sent=[]
-  with patch.object(host.Path,'home',lambda:home),patch.object(host,'fetch',fetch),patch.object(host,'send',sent.append),patch.object(host,'write_atomic',track),patch.object(host.sys,'argv',['host.py',f'chrome-extension://{ID}/']),patch.object(host.subprocess,'run',fake_run),patch.object(host,'update_helper',lambda new:None),patch.object(host,'__file__',str(home/'elsewhere/helper/host.py')):
+  with patch.object(host.Path,'home',lambda:home),patch.object(host,'fetch',fetch),patch.object(host,'send',sent.append),patch.object(host,'write_atomic',track),patch.object(host.sys,'argv',['host.py',f'chrome-extension://{ID}/']),patch.object(host.subprocess,'run',fake_run),patch.object(host,'update_helper',lambda new:None),patch.object(host,'browser_roots',lambda:[root.parent]),patch.object(host,'__file__',str(home/'elsewhere/helper/host.py')):
    try:host.update();error=None
    except Exception as e:error=str(e)
   return {'error':error,'sent':sent,'writes':writes,'calls':calls,'manifest':json.loads((ext/'manifest.json').read_text()),'popup':(ext/'popup.js').read_text(),'backups':[(b/'files/popup.js').read_text() for b in (home/'.superchrome/backups').glob('*') if (b/'complete').exists()] if (home/'.superchrome/backups').exists() else []}
