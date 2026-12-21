@@ -336,6 +336,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.deepEqual(plain([asked.state.ask, asked.state.answer.id, asked.state.answer.q, asked.state.answer.a, asked.state.answer.pending]), [true, 'q1', '¿Quién decide?', '**Su socio** decide [01:30].', null]);
  assert.ok(tabMessages.some(m => m.state?.answer?.id === 'q1' && m.state.answer.pending), 'the question shows as waiting at once');
  const askSent = chats.at(-1).body; assert.equal(askSent.model, G.MODEL); assert.match(askSent.messages[0].content, /square\nbrackets/); assert.match(askSent.messages[0].content, /\*\*double asterisks\*\*/); assert.doesNotMatch(askSent.messages[0].content, /no markdown/);
+ { const req = G.ask({ startedAt: Date.now(), turns: [] }, T, 'Who decides?'); assert.equal(req.reasoning?.enabled, false, 'questions skip thinking: it used the whole budget and left answers empty'); assert.ok(req.max_tokens >= 400); }
  assert.equal(G.answerOf('## *Sí*, **Ana** decide [02:10].'), 'Sí, **Ana** decide [02:10].', 'keeps bold, drops other markdown'); assert.equal(G.answerOf('Son 2 * 3 * 4, pedido #312.'), 'Son 2 * 3 * 4, pedido #312.', 'literal stars and numbers stay');
  assert.match(askSent.messages[1].content, /The user's question:\n¿Quién decide\?$/); assert.match(askSent.messages[1].content, /Patricia Gómez: hola soy Patricia/); assert.match(askSent.messages[1].content, /## Playbook: Sales/);
  chatAnswer = 'Nada aún.';

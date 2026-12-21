@@ -352,17 +352,22 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   call = await S.get('calls', message.callId);
   if (!call) return { ok: false, error: 'This call is not being recorded.' }; // discarded meanwhile: its words go nowhere
   if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
-  let answer = '';
+  let answer = '', why = NO_ANSWER;
   try {
    const response = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
     method: 'POST', headers: { authorization: 'Bearer ' + aiKeys.gateway, 'content-type': 'application/json' },
     body: JSON.stringify(G.ask({ ...call, asks: (call.asks || []).filter(a => a.a) }, T, question, { playbook: type ? P.forModel([type]) : '', history: await recentCalls(call.id, 8) }))
    });
-   if (response.ok) answer = G.answerOf((await response.json())?.choices?.[0]?.message?.content);
-  } catch { /* offline */ }
-  const updated = await updateCall(message.callId, c => ({ asks: (c.asks || []).map(a => { if (a.id !== id) return a; const { pending, ...rest } = a; return answer ? { ...rest, a: answer } : { ...rest, error: NO_ANSWER }; }) }));
+   const data = await response.json().catch(() => null), choice = data?.choices?.[0];
+   if (response.ok) answer = G.answerOf(choice?.message?.content);
+   // Says why, so a failure is never a mystery: the AI service's own error, or an answer cut off or empty.
+   if (!response.ok) why = `The AI service said no (${response.status}${data?.error?.message ? ': ' + String(data.error.message).slice(0, 120) : ''}). Try again.`;
+   else if (!answer) why = choice?.finish_reason === 'length' ? 'The AI ran out of room before answering. Try again.' : 'The AI sent back an empty answer. Try again.';
+  } catch { why = 'Could not reach the AI service. Check the internet connection and try again.'; }
+  if (!answer) console.warn('[Call Coach] question not answered:', why);
+  const updated = await updateCall(message.callId, c => ({ asks: (c.asks || []).map(a => { if (a.id !== id) return a; const { pending, ...rest } = a; return answer ? { ...rest, a: answer } : { ...rest, error: why }; }) }));
   await pushCoach(updated, types);
-  return { ok: !!answer, ...(!answer && { error: NO_ANSWER }), state: updated ? await coachState(updated, types) : null };
+  return { ok: !!answer, ...(!answer && { error: why }), state: updated ? await coachState(updated, types) : null };
  }
  // Closing an answer on the panel (or the question still waiting for one): it stays with the call, marked as closed.
  async function coachAskClose(message) {
