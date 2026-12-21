@@ -279,8 +279,8 @@ one per sentence and some sentences none; never more than a quarter of the words
    `Transcript so far:\n${transcriptOf(call, T) || '(nothing transcribed yet)'}`,
    `The user's question:\n${String(question || '').trim().slice(0, MAX_QUESTION)}`
   ].join('\n\n');
-  // No thinking: the answer is needed in seconds, and Haiku's default thinking used the whole budget and left it empty.
-  return { model: MODEL, max_tokens: 600, temperature: 0.2, reasoning: { enabled: false }, messages: [{ role: 'system', content: ASK_SYSTEM }, { role: 'user', content: user }] };
+  // No max_tokens: Haiku thinks first (about 6 seconds), and a cap of 400 let the thinking use it all and leave the answer empty.
+  return { model: MODEL, temperature: 0.2, messages: [{ role: 'system', content: ASK_SYSTEM }, { role: 'user', content: user }] };
  }
  // Keeps **bold** (the answer's anchors) and drops any other markdown emphasis or heading marks.
  const answerOf = content => String(content || '').replace(/^#{1,6}\s+/gm, '').replace(/(^|[\s(])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?=[\s.,;:!?)]|$)/g, '$1$2').replace(/\s+\n/g, '\n').trim().slice(0, 1200);
