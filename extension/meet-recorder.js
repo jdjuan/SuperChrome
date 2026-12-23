@@ -7,15 +7,13 @@
  //  - "full" runs the whole session, so the final transcript can tell the speakers apart consistently.
  // Your microphone's activity is noted per second so the transcript knows which speaker is you,
  // and so is who Meet shows as talking, so the transcript can use everyone's real name.
- // With "Screenshots" on, a few pictures of the whole call as it shows on screen (the shared screen and everyone's
- // video, each where it sits) are taken: 2 minutes in, then every 15 minutes, at most 5 per call.
- const SHOT_FIRST_MS = 2 * 60 * 1000, SHOT_EVERY_MS = 15 * 60 * 1000, SHOT_MAX = 5, SHOT_WIDTH = 1600, SHOT_BACKGROUND = '#202124';
+ // Pictures of the call are only taken when you press the camera button.
  // Live parts are 30 seconds, so the transcript is never far behind. Asking about the call sends the part so far at
  // once (FLUSH_MIN_MS keeps tiny parts away): the answer then covers what was said seconds ago.
  const FLUSH_MIN_MS = 3000;
  const SLICE_MS = 30 * 1000, PART_MS = 30 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
- let enabled = false, shotsOn = true, call = null, skippedCode = '', ui = null, watchedCallId = '';
+ let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '';
 
  const site = globalThis.SuperChromeCallSite; // call-site.js: Google Meet or Zoom
  const meetingCode = site.code, inCall = site.inCall, micMuted = site.micMuted, talking = site.talking, title = site.title;
@@ -36,7 +34,7 @@
 
  // ---- on-page UI: one small bar at the top while recording, one card after the call ------------------
  // The bar: Recording, the time, Ask (Call Coach: ask the AI about the call; suggested questions show under the bar),
- // Freeze and Loop (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
+ // the camera (a screenshot of the call tab), Freeze and Loop (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
  function makeUI() {
   const host = document.createElement('superchrome-meet-recorder');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483647;';
@@ -49,6 +47,9 @@
    .ask{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--sc-accent,#294cc7);background:transparent;color:var(--sc-accent,#294cc7)}
    .ask:hover,.ask[aria-expanded=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
    .ask svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+   .shot{display:inline-flex;align-items:center;gap:5px;color:var(--sc-text,#182238)}
+   .shot svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+   .note{position:fixed;top:56px;left:50%;transform:translateX(-50%);max-width:min(420px,calc(100vw - 24px));box-sizing:border-box;padding:9px 14px;border:1px solid var(--sc-border,#bdc8da);border-radius:12px;font:600 12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 6px 20px #0004;color:var(--sc-text,#182238);background:var(--sc-surface,#fff)}
    .freeze[aria-pressed=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff);border-color:var(--sc-accent,#294cc7)}
    .frozen{margin:0 6px;color:var(--sc-accent,#294cc7)}
    .card{right:16px;bottom:96px;flex-direction:column;align-items:stretch;gap:8px;width:280px;padding:14px;border-radius:14px;color:var(--sc-text,#182238);background:var(--sc-surface,#fff)}
@@ -70,10 +71,20 @@
   const label = el('span', '', 'Recording'), time = el('span', 'time', '0:00');
   const ask = el('button', 'ask'), hide = el('button', 'quiet', 'Hide'), skip = el('button', 'quiet', 'Discard');
   // Built node by node: Meet's pages refuse HTML strings (Trusted Types).
-  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); path.setAttribute('d', 'M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.6A8 8 0 1121 12z'); icon.append(path);
-  ask.append(icon, el('span', '', 'Ask')); ask.hidden = true; ask.setAttribute('aria-expanded', 'false');
+  const draw = d => {
+   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+   icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); path.setAttribute('d', d); icon.append(path);
+   return icon;
+  };
+  ask.append(draw('M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.6A8 8 0 1121 12z'), el('span', '', 'Ask')); ask.hidden = true; ask.setAttribute('aria-expanded', 'false');
   ask.title = 'Ask the AI about this call. It answers from what was said so far.';
+  // Screenshot: the camera, then for a moment whether it was saved.
+  const CAMERA = 'M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1zM15.5 13a3.5 3.5 0 11-7 0 3.5 3.5 0 017 0z', SHOT_TITLE = 'Take a screenshot of the whole call tab. Saved to your Downloads and the transcript.';
+  const shoot = el('button', 'quiet shot'), shotText = el('span'); let shotTimer = 0;
+  const note = el('div', 'note'); note.setAttribute('role', 'alert'); // why a screenshot was not saved
+  const showShot = (text, problem = '') => { shotText.textContent = text; shotText.hidden = !text; note.textContent = problem; note.hidden = !problem; };
+  shoot.setAttribute('aria-label', 'Take a screenshot'); shotText.setAttribute('role', 'status'); shoot.title = SHOT_TITLE; shoot.append(draw(CAMERA), shotText); showShot('');
+  shoot.addEventListener('click', () => { screenshot(); });
   hide.title = 'Hide this bar and Call Coach, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
   skip.title = "Stop recording and delete this call's recording";
   // Freeze and Loop: everyone sees a still of you, or ten seconds of you on repeat, until you go live.
@@ -89,7 +100,7 @@
   };
   freeze.addEventListener('click', () => freezer?.toggle('freeze')); loop.addEventListener('click', () => freezer?.toggle('loop')); live.addEventListener('click', () => freezer?.toggle());
   freezer?.onChange(showFreeze); showFreeze();
-  pill.append(el('i', 'dot'), label, time, ask, instead, live, freeze, loop, hide, skip);
+  pill.append(el('i', 'dot'), label, time, ask, shoot, instead, live, freeze, loop, hide, skip);
   // After-call card
   const card = el('div', 'card'); card.setAttribute('role', 'status');
   const cardTitle = el('strong'), cardText = el('p'), bar = el('div', 'track'), fill = el('i');
@@ -98,7 +109,7 @@
   const row = el('div', 'row'); row.append(close, view);
   card.append(cardTitle, cardText, bar, row);
   pill.hidden = card.hidden = true;
-  shadow.append(style, pill, card);
+  shadow.append(style, pill, note, card);
   (document.body || document.documentElement).append(host);
   globalThis.SuperChromeTheme?.attach(host, shadow);
   // Colors follow what Meet paints at the top of the page, light or dark, whatever the system theme is.
@@ -116,9 +127,14 @@
    // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
    micOnly() { label.textContent = 'Recording only your microphone'; label.title = `SuperChrome can't hear the other people in this call. Reload the ${site.name} tab to fix it.`; pill.hidden = false; if (call) call.barHidden = false; }, // Call Coach stays hidden: what it shows may be private
    tick(ms) { time.textContent = clock(ms); showFreeze(); ask.hidden = !coach()?.canAsk?.(); ask.setAttribute('aria-expanded', String(!!coach()?.askOpen?.())); },
+   shot(reply) {
+    clearTimeout(shotTimer);
+    showShot(reply.ok ? 'Saved' : 'Not saved', reply.ok ? '' : reply.error || 'Could not take the screenshot. Try again.');
+    shotTimer = setTimeout(() => showShot(''), reply.ok ? 1800 : 7000);
+   },
    theme: retheme,
    showPill() { if (call) { call.barHidden = false; pill.hidden = false; coach()?.setHidden(false); } },
-   stopped() { pill.hidden = true; },
+   stopped() { pill.hidden = true; clearTimeout(shotTimer); showShot(''); },
    bar() { return !call || call.ending ? '' : pill.hidden ? 'hidden' : 'shown'; },
    progress(p) {
     card.dataset.callId = p.callId;
@@ -216,9 +232,6 @@
   call.full.start(Number(reply.session) || 0, offsetMs);
   call.partAt = Date.now();
   call.rotate = setInterval(rotate, PART_MS);
-  // At most SHOT_MAX per call, counting what was taken before a reconnect.
-  call.shots = Number(reply.shots) || 0;
-  if (call.shots < SHOT_MAX) call.shotTimer = setTimeout(function next() { if (!call || call.id !== id) return; screenshot(); if (call.shots < SHOT_MAX) call.shotTimer = setTimeout(next, SHOT_EVERY_MS); }, SHOT_FIRST_MS);
   ui.recording(reply.resumed);
   globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt, hidden: call.barHidden }); // Call Coach, under the bar
  }
@@ -247,46 +260,27 @@
   }
  }
 
- // A picture of the whole call as it shows on screen: every video Meet shows (the shared screen, the people's tiles,
- // your own camera) drawn where it sits, so everyone is in it. Zoom draws its videos and shared screens on canvases,
- // so there those count too. Meet's videos are live streams from the call, so they can be drawn even while the tab is
- // in the background; the page itself (names, buttons) is not part of the picture.
- async function screenshot() {
-  if (!shotsOn || !call || call.ending) return;
-  const W = innerWidth, H = innerHeight;
-  const shown = element => {
-   const r = element.getBoundingClientRect(), style = getComputedStyle(element);
-   const x = Math.max(0, r.left), y = Math.max(0, r.top), w = Math.min(W, r.right) - x, h = Math.min(H, r.bottom) - y;
-   return w >= 40 && h >= 40 && style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0.05 ? { element, r, fit: style.objectFit } : null;
-  };
-  const videos = [...document.querySelectorAll('video')].filter(v => v.videoWidth && v.readyState >= 2);
-  const canvases = site.id === 'zoom' ? [...document.querySelectorAll('canvas')].filter(c => c.width >= 160 && c.height >= 90) : [];
-  // The biggest first, so a small tile over a big one (your own camera over a shared screen) stays on top.
-  const media = [...videos, ...canvases].map(shown).filter(Boolean).sort((a, b) => b.r.width * b.r.height - a.r.width * a.r.height);
-  if (!media.length) return; // everyone's camera is off and nothing is shared
-  // Cropped to the part of the window that has video in it, with a small margin.
-  const pad = 8, left = Math.max(0, Math.min(...media.map(m => m.r.left)) - pad), top = Math.max(0, Math.min(...media.map(m => m.r.top)) - pad);
-  const right = Math.min(W, Math.max(...media.map(m => m.r.right)) + pad), bottom = Math.min(H, Math.max(...media.map(m => m.r.bottom)) + pad);
-  const scale = Math.min(1, SHOT_WIDTH / (right - left)), canvas = document.createElement('canvas');
-  canvas.width = Math.round((right - left) * scale); canvas.height = Math.round((bottom - top) * scale);
-  const g = canvas.getContext('2d');
-  g.fillStyle = SHOT_BACKGROUND; g.fillRect(0, 0, canvas.width, canvas.height);
-  let drawn = 0;
-  for (const { element, r, fit } of media) {
-   const sw = element.videoWidth || element.width, sh = element.videoHeight || element.height;
-   // Like the page shows it: "contain" fits the whole picture in the box (a shared screen), "cover" fills the box and
-   // crops what is outside it (a person's tile).
-   const box = { x: (r.left - left) * scale, y: (r.top - top) * scale, w: r.width * scale, h: r.height * scale };
-   const k = fit === 'contain' || fit === 'scale-down' ? Math.min(box.w / sw, box.h / sh) : fit === 'fill' ? null : Math.max(box.w / sw, box.h / sh);
-   const dw = k ? sw * k : box.w, dh = k ? sh * k : box.h;
-   g.save(); g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
-   try { g.drawImage(element, box.x + (box.w - dw) / 2, box.y + (box.h - dh) / 2, dw, dh); drawn++; } catch { /* that one can not be drawn */ }
-   g.restore();
-  }
-  if (!drawn) return;
-  call.shots = (call.shots || 0) + 1;
-  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-  if (blob && call) await send({ type: 'meetShot', callId: call.id, t: Date.now() - call.startedAt, data: await base64(blob) });
+ // The camera button: a picture of everything in the call tab as you see it (the people, names, the shared screen, the
+ // chat), saved at once. SuperChrome's own bar and Call Coach step aside for it: what they show is only for you.
+ const OVERLAYS = 'superchrome-meet-recorder,superchrome-call-coach,superchrome-meet-freeze';
+ const painted = () => new Promise(resolve => { const late = setTimeout(resolve, 300); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(late); resolve(); })); });
+ let shooting = null;
+ function screenshot() {
+  if (!call || call.ending) return Promise.resolve({ ok: false, error: 'Screenshots work while a call is being recorded.' });
+  const current = call;
+  shooting ??= (async () => {
+   const overlays = [...document.querySelectorAll(OVERLAYS)], t = Date.now() - current.startedAt;
+   let reply = null;
+   try {
+    for (const overlay of overlays) overlay.style.visibility = 'hidden';
+    await painted();
+    reply = await send({ type: 'meetShot', callId: current.id, t });
+   } finally { for (const overlay of overlays) overlay.style.visibility = ''; }
+   reply ??= { ok: false, error: `SuperChrome was updated. Reload the ${site.name} tab to take screenshots.` };
+   ui?.shot(reply);
+   return reply;
+  })().finally(() => { shooting = null; });
+  return shooting;
  }
 
  async function rotate() {
@@ -321,7 +315,6 @@
   if (!current || current.ending) return;
   current.ending = true;
   clearInterval(current.rotate);
-  clearTimeout(current.shotTimer);
   await current.rotating?.catch(() => {}); // a part ending right now reaches the background before the end
   ui?.stopped();
   globalThis.SuperChromeMeetCoach?.stop();
@@ -339,6 +332,7 @@
  chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type === 'meetProgress' && message.callId === watchedCallId && message.status !== 'recording') { ui ??= makeUI(); ui.progress(message); }
   if (message?.type === 'meetShowBar') { ui?.showPill(); respond({ ok: !!call }); }
+  if (message?.type === 'meetTakeShot') { screenshot().then(respond); return true; } // from the popup
   if (message?.type === 'meetStatus') respond({ recording: !!call && !call.ending, hidden: !!call?.barHidden, elapsedMs: call ? Date.now() - call.startedAt : 0 });
  });
 
@@ -358,11 +352,10 @@
    } else if (enabled && inCall() && meetingCode() !== skippedCode && MIME) await start();
   } finally { busy = false; }
  }
- chrome.storage.local.get({ meetRecord: false, meetShots: true }).then(s => { enabled = s.meetRecord === true; shotsOn = s.meetShots !== false; });
+ chrome.storage.local.get({ meetRecord: false }).then(s => { enabled = s.meetRecord === true; });
  chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (changes.meetRecord) enabled = changes.meetRecord.newValue === true;
-  if (changes.meetShots) shotsOn = changes.meetShots.newValue !== false;
  });
  setInterval(tick, TICK_MS);
  // Closing the tab: send what is already recorded. The background finishes the call when the tab is gone.

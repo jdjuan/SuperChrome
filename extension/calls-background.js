@@ -13,9 +13,9 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  const RESUME_MS = 30 * 60 * 1000; // rejoining the same meeting within this time continues the same call
  const SKIP_MS = 12 * 60 * 60 * 1000; // a meeting you chose not to record stays skipped this long
 
- // Two queues per call: one for incoming audio and call-row changes, one for the slow uploads,
+ // Queues per call: one for incoming audio and call-row changes, one for saving screenshots, one for the slow uploads,
  // so a long upload never holds up the audio that keeps arriving during the call.
- const chains = { data: new Map(), work: new Map() };
+ const chains = { data: new Map(), work: new Map(), shots: new Map() };
  function serial(kind, callId, work) {
   const map = chains[kind], next = (map.get(callId) || Promise.resolve()).then(work, work);
   map.set(callId, next.catch(() => {}));
@@ -198,30 +198,43 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   });
  }
 
- // Screenshots are kept with the call and, once it ends, saved to Downloads/SuperChrome/Meet/<date and title>/.
- // Saved all at once when the call ends, so Chrome's download bubble never pops up during the call.
+ // Screenshots are taken only when you press the camera. Each is kept with the call and saved right away to
+ // Downloads/SuperChrome/Meet/<date and title>/; one that could not be saved is tried again when the call ends.
  const folderOf = call => ('SuperChrome/Meet/' + (new Date(call.startedAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-') + ' ' + T.titleOf(call)).replace(/[\\/:*?"<>|~.]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120));
  const shotName = t => T.clock(t).replace(/:/g, '-') + '.jpg';
- async function saveShots(callId) {
-  const call = await S.get('calls', callId);
-  if (!call) return;
-  for (const shot of await S.shots(callId)) {
-   if (shot.saved) continue;
+ const saveShots = callId => serial('shots', callId, async () => {
+  const unsaved = (await S.shots(callId)).filter(shot => !shot.saved);
+  if (!unsaved.length) return true;
+  // One folder per call, even when its title changes as people join.
+  const call = await updateCall(callId, c => ({ shotFolder: c.shotFolder || folderOf(c) }));
+  if (!call) return false;
+  let all = true;
+  for (const shot of unsaved) {
    try {
-    await chrome.downloads.download({ url: 'data:image/jpeg;base64,' + await base64(shot.blob), filename: folderOf(call) + '/' + shotName(shot.t), conflictAction: 'uniquify', saveAs: false });
+    await chrome.downloads.download({ url: 'data:image/jpeg;base64,' + await base64(shot.blob), filename: call.shotFolder + '/' + shotName(shot.t), conflictAction: 'uniquify', saveAs: false });
     await S.put('shots', { ...shot, saved: true });
-   } catch { /* stays unsaved; the next call end saves it */ }
+   } catch { all = false; }
   }
- }
- async function shot(message) {
-  const t = Math.max(0, Math.round(Number(message.t) || 0));
-  if (typeof message.data !== 'string' || !message.data) return;
-  await serial('data', message.callId, async () => {
+  return all;
+ });
+ async function shot(message, sender) {
+  // Chrome photographs whichever tab is in front, so make sure that is still the call.
+  const tab = await chrome.tabs.get(sender.tab.id);
+  if (!tab.active) return { ok: false, error: 'Bring the call tab to the front, then try again.' };
+  let image = '';
+  try { image = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 92 }); }
+  catch (error) { return { ok: false, error: 'Chrome could not take the screenshot: ' + error.message }; }
+  const data = String(image || '').split(',')[1], t = Math.max(0, Math.round(Number(message.t) || 0));
+  if (!data) return { ok: false, error: 'Chrome could not take the screenshot. Try again.' };
+  const kept = await serial('data', message.callId, async () => {
    const call = await S.get('calls', message.callId);
-   if (!call || call.status !== 'recording') return;
-   await S.put('shots', { key: S.shotKey(call.id, t), callId: call.id, t, blob: new Blob([bytes(message.data)], { type: 'image/jpeg' }), saved: false });
+   if (!call || call.status !== 'recording') return false;
+   await S.put('shots', { key: S.shotKey(call.id, t), callId: call.id, t, blob: new Blob([bytes(data)], { type: 'image/jpeg' }), saved: false });
    await S.put('calls', { ...call, shotCount: (call.shotCount || 0) + 1 });
+   return true;
   });
+  if (!kept) return { ok: false, error: 'This call is no longer being recorded.' };
+  return await saveShots(message.callId) ? { ok: true } : { ok: false, error: 'Kept in the transcript, but not saved to Downloads yet. SuperChrome tries again when the call ends.' };
  }
 
  // ---- Call Coach: playbook, checklist, follow-ups and suggestions during the call --------------------
@@ -458,7 +471,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     const session = Math.max(-1, ...all.filter(p => p.track === 'full').map(p => p.seg)) + 1;
     end(previous.id).catch(() => {}); // closes off parts that never got their last piece; queued before the update below
     const resumed = await updateCall(previous.id, () => ({ status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1 }));
-    if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true, shots: previous.shotCount || 0 };
+    if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true };
    }
    sweep().catch(() => {});
    // Call Coach starts with the kind of call its title points to, or none: the AI guesses it from the conversation.
@@ -478,7 +491,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    return { ok: true };
   },
   async meetPiece(message) { await piece(message); return { ok: true }; },
-  async meetShot(message) { await shot(message); return { ok: true }; },
+  async meetShot(message, sender) { return shot(message, sender); },
   async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
   async meetCoachGet(message) { const call = await S.get('calls', message.callId); return call ? { ok: true, state: await coachState(call, await playbooks()) } : { ok: false }; },
   async meetCoachSet(message) { return coachSet(message); },

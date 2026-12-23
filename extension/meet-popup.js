@@ -53,6 +53,23 @@
   try { await chrome.tabs.sendMessage(activeTab.id, { type: 'meetShowBar' }); showBar.hidden = true; } catch { say('Open the Meet or Zoom tab first.'); }
  });
 
+ // Screenshot of the whole call tab, the same as the camera on the recording bar (meet-recorder.js).
+ const shoot = $('meet-shot'), shotText = $('meet-shot-text'); let shotSaid = 0;
+ async function showShot() {
+  let reply = null;
+  try { if (activeTab?.id != null && /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.us)\//.test(activeTab.url || '')) reply = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetStatus' }); } catch { /* the tab was open before SuperChrome was updated */ }
+  shoot.disabled = !reply?.recording;
+  if (Date.now() > shotSaid) shotText.textContent = reply?.recording ? 'Saves a picture of the whole call tab to Downloads and the transcript. Also the camera on the recording bar.' : 'During a recorded call, saves a picture of the whole call tab.';
+ }
+ shoot.addEventListener('click', async () => {
+  shoot.disabled = true;
+  let reply = null;
+  try { reply = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetTakeShot' }); } catch { /* answered below */ }
+  shotSaid = Date.now() + 5000;
+  shotText.textContent = reply?.ok ? 'Saved to Downloads/SuperChrome/Meet and the transcript.' : reply?.error || 'Reload the call tab, then try again.';
+  shoot.disabled = false;
+ });
+
  // Freeze or loop my video: works in the Google Meet call of this tab, recorded or not (meet-freeze.js).
  const freeze = $('meet-freeze'), loop = $('meet-loop'), live = $('meet-live'), freezeText = $('meet-freeze-text'), PRESS = /Mac/.test(navigator.platform) ? '⌥⇧' : 'Alt+Shift+';
  freeze.title = `Shortcut in Meet: ${PRESS}F`; loop.title = `Shortcut in Meet: ${PRESS}L`;
@@ -99,6 +116,7 @@
   for (const c of calls) if (shownCalls.has(c.id)) c.seen = false;
   showCalls(calls);
   await showNow(calls);
+  await showShot();
   await showFreeze();
   // Opening the popup counts as seeing new transcripts and problems: the "New" tag shows this time, then clears.
   if (!markedSeen && calls.some(c => (c.status === 'ready' || c.status === 'error') && !c.seen)) { markedSeen = true; chrome.runtime.sendMessage({ type: 'callsSeen' }).catch?.(() => {}); }

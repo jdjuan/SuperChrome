@@ -2,7 +2,7 @@
  if (globalThis.SuperChromeCalls) return;
  // Recorded calls live only in this browser, in the extension's own IndexedDB.
  // calls: one row per call. pieces: 30-second audio blobs. parts: 5-minute chunks per track that get transcribed.
- // shots: a few screenshots of the call (2 minutes in, then every 15 minutes, at most 5).
+ // shots: the screenshots you took during the call.
  let opening;
  function db() {
   opening ??= new Promise((resolve, reject) => {

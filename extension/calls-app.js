@@ -3,7 +3,7 @@
  const $ = id => document.getElementById(id), P = globalThis.SuperChromePlaybooks;
  const ORIGIN = 'https://ai-gateway.vercel.sh/*', VIEWS = ['transcripts', 'playbooks', 'settings'];
  const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children.filter(c => c != null)); return node; };
- let settings = { meetRecord: false, meetShots: true, meetSuggest: true, meetTalk: true, meetAsk: true, meetLanguage: '', meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} };
+ let settings = { meetRecord: false, meetSuggest: true, meetTalk: true, meetAsk: true, meetLanguage: '', meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} };
  let fileText = '', keyOk = false;
 
  // ---- views: #transcripts (or a call's id), #playbooks, #settings ------------------------------------
@@ -95,7 +95,7 @@
 
  // ---- settings ----------------------------------------------------------------------------------------
  const say = (text, ok) => { const status = $('settings-status'); status.textContent = text; status.toggleAttribute('data-ok', !!ok); };
- const record = $('meet-record'), shots = $('meet-shots'), suggestions = $('meet-suggest'), talk = $('meet-talk'), askField = $('meet-ask'), language = $('meet-language');
+ const record = $('meet-record'), suggestions = $('meet-suggest'), talk = $('meet-talk'), askField = $('meet-ask'), language = $('meet-language');
  record.addEventListener('change', async () => {
   if (!record.checked) { await chrome.storage.local.set({ meetRecord: false }); say('Calls are not recorded.'); return; }
   if (await hasKey()) { await chrome.storage.local.set({ meetRecord: true }); say('On. Your next Meet call is recorded.', true); return; }
@@ -103,7 +103,6 @@
   say('Paste your Vercel AI Gateway API key to turn this on.');
  });
  const toggle = (input, key, on, off) => input.addEventListener('change', async () => { await chrome.storage.local.set({ [key]: input.checked }); say(input.checked ? on : off, input.checked); });
- toggle(shots, 'meetShots', 'Screenshots on. A few per call: 2 minutes in, then every 15 minutes.', 'Screenshots off.');
  toggle(suggestions, 'meetSuggest', 'Suggestions on. You only see one when there is something worth asking or saying.', 'Suggestions off.');
  toggle(askField, 'meetAsk', 'Ask about the call on. The Ask button shows on the recording bar of your next recorded call.', 'Ask about the call off.');
  toggle(talk, 'meetTalk', 'Talk time on. Call Coach nudges you when your share of the talking is off.', 'Talk time off.');
@@ -118,8 +117,8 @@
   // Set up means a key to transcribe with. Playbooks are optional: Call Coach works out each call by itself.
   $('setup').hidden = keyOk;
   { const step = $('step-key'); step.dataset.done = String(keyOk); step.querySelector('.num').textContent = keyOk ? '✓' : '1'; step.querySelector('.done-note').hidden = !keyOk; }
-  record.checked = settings.meetRecord === true && keyOk; shots.checked = settings.meetShots !== false; suggestions.checked = settings.meetSuggest !== false; talk.checked = settings.meetTalk !== false; askField.checked = settings.meetAsk !== false;
-  record.disabled = shots.disabled = suggestions.disabled = talk.disabled = askField.disabled = language.disabled = false;
+  record.checked = settings.meetRecord === true && keyOk; suggestions.checked = settings.meetSuggest !== false; talk.checked = settings.meetTalk !== false; askField.checked = settings.meetAsk !== false;
+  record.disabled = suggestions.disabled = talk.disabled = askField.disabled = language.disabled = false;
   language.value = settings.meetLanguage || '';
   $('meet-key-hint').textContent = keyOk ? '••••' + settings.aiKeys.gateway.slice(-4) : 'Not set';
   $('meet-key-change').textContent = keyOk ? 'Change key' : 'Add key';

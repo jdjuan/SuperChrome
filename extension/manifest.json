@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.53.1",
+  "version": "3.54.1",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet and Zoom call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -15,6 +15,7 @@
     "unlimitedStorage"
   ],
   "host_permissions": [
+    "<all_urls>",
     "https://cdn.syndication.twimg.com/*"
   ],
   "optional_host_permissions": [

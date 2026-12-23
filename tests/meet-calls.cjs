@@ -70,6 +70,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   removeCall: async id => { for (const s of ['pieces', 'parts', 'shots']) for (const [k, v] of db[s]) if (v.callId === id) db[s].delete(k); db.calls.delete(id); }
  };
  let storage = { meetRecord: true, meetLanguage: 'es', aiKeys: { gateway: 'vck-test' } };
+ const captures = []; let front = true;
  const chats = []; let chatAnswer = '{"suggest":false}';
  const handlers = [], requests = [], notices = [], removedListeners = [], tabMessages = [], badges = [], runtimeMessages = [], connects = [], sideOpened = [];
  let answer = () => said(['speaker_0', 0, 'Hola.']);
@@ -88,7 +89,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    storage: { local: { get: async d => ({ ...d, ...structuredClone(storage) }), set: async v => Object.assign(storage, v) } },
    runtime: { onMessage: { addListener: f => handlers.push(f) }, onStartup: { addListener: () => {} }, onConnect: { addListener: f => connects.push(f) }, getURL: p => 'chrome-extension://id/' + p, sendMessage: async m => { runtimeMessages.push(m); } },
    sidePanel: { open: async o => { sideOpened.push(o); } },
-   tabs: { onRemoved: { addListener: f => removedListeners.push(f) }, create: async () => {}, get: async id => ({ id, windowId: 42 }), sendMessage: async (id, m) => { tabMessages.push({ id, ...m }); } },
+   tabs: { onRemoved: { addListener: f => removedListeners.push(f) }, create: async () => {}, get: async id => ({ id, windowId: 42, active: front }), captureVisibleTab: async (windowId, options) => { captures.push({ windowId, ...options }); return 'data:image/jpeg;base64,' + audio('jpeg-' + captures.length); }, sendMessage: async (id, m) => { tabMessages.push({ id, ...m }); } },
    action: { setBadgeText: async ({ text }) => badges.push(text), setBadgeBackgroundColor: async () => {} },
    downloads: { download: async d => { downloads.push(d); return downloads.length; } },
    notifications: { create: async (id, n) => notices.push({ id, ...n }), onClicked: { addListener: () => {} }, clear: () => {} }
@@ -123,9 +124,17 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  // Your own tile tells SuperChrome your name, even while muted: the call is named after the others.
  assert.equal(T.titleOf(db.calls.get('call-1')), 'Lead call'); assert.equal(T.withWhom(db.calls.get('call-1')), 'Patricia');
  assert.equal(storage.meetSelfName, 'Juan Herrera', 'your name is remembered for the next calls');
- // Screenshots are stored with the call while it is recorded; nothing is downloaded yet.
- await ask({ type: 'meetShot', callId: 'call-1', t: 60000, data: audio('jpeg-1') });
- assert.equal(db.shots.size, 1); assert.equal(db.calls.get('call-1').shotCount, 1); assert.equal(downloads.length, 0, 'no download bubble during the call');
+ // The camera button: a picture of the call tab, kept with the call and downloaded at once.
+ front = false;
+ assert.equal((await ask({ type: 'meetShot', callId: 'call-1', t: 50000 })).ok, false); assert.equal(captures.length, 0, 'never a picture of another tab');
+ front = true;
+ assert.deepEqual(plain(await ask({ type: 'meetShot', callId: 'call-1', t: 60000 })), { ok: true });
+ assert.deepEqual(plain(captures), [{ windowId: 42, format: 'jpeg', quality: 92 }]);
+ assert.equal(db.shots.size, 1); assert.equal(db.calls.get('call-1').shotCount, 1); assert.equal(downloads.length, 1, 'saved right away');
+ // A failed download is said, and saved when the call ends, in the same folder.
+ const download = context.chrome.downloads.download; context.chrome.downloads.download = async () => { throw new Error('disk'); };
+ assert.match((await ask({ type: 'meetShot', callId: 'call-1', t: 65000 })).error, /Kept in the transcript/);
+ context.chrome.downloads.download = download;
  // A silent part is never sent.
  await piece('part', 1, 0, true, 'part-1', { startMs: 300000, voicedMs: 200 });
  await settle();
@@ -140,7 +149,8 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  call = db.calls.get('call-1');
  assert.equal(call.status, 'ready'); assert.equal(call.final, true); assert.equal(call.seen, false);
  assert.deepEqual(plain(call.turns.map(t => [T.nameOf(call, t.speaker), t.text])), [['You', 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.'], ['Speaker 1', 'Hola Juan, mucho gusto.'], ['Speaker 2', 'Y yo soy Karo.']]);
- assert.equal(downloads.length, 1, 'screenshots are saved when the call ends');
+ assert.equal(downloads.length, 2, 'only the one that failed is saved when the call ends'); assert.match(downloads[1].filename, /Lead call\/01-05\.jpg$/);
+ assert.equal((await ask({ type: 'meetShot', callId: 'call-1', t: 70000 })).ok, false, 'the call is over'); assert.equal(db.shots.size, 2);
  assert.match(downloads[0].filename, /^SuperChrome\/Meet\/\d{4}-\d{2}-\d{2} \d{2}-\d{2} Lead call\/01-00\.jpg$/);
  assert.match(downloads[0].url, /^data:image\/jpeg;base64,/); assert.equal([...db.shots.values()][0].saved, true);
  assert.equal(notices.at(-1).title, 'Transcript ready'); assert.equal(notices.at(-1).requireInteraction, true);
@@ -443,12 +453,6 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(chats.length, before + 1); assert.equal(call.coach.items[0].done, true); assert.equal(call.suggestions.length, 1);
  delete storage.meetChecklist;
  await ask({ type: 'meetDiscard', callId: 'call-2' });
- // Rejoining after screenshots were taken: the recorder hears how many, so the limit holds for the whole call.
- context.crypto.randomUUID = () => 'call-6';
- await ask({ type: 'meetStart', title: 'Shots', code: 'sho-tss-hot' });
- db.calls.set('call-6', { ...db.calls.get('call-6'), shotCount: 5, lastAudioAt: Date.now() });
- assert.deepEqual(plain(await ask({ type: 'meetStart', title: 'Shots', code: 'sho-tss-hot' })).shots, 5);
- await ask({ type: 'meetDiscard', callId: 'call-6' });
  storage.aiKeys = {};
  assert.equal((await ask({ type: 'meetStart', title: 'x' })).ok, false);
 
@@ -539,7 +543,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   // Settings: every switch saves.
   page.location.hash = '#settings'; await settle(5);
   assert.equal(pd.body.dataset.view, 'settings'); assert.equal(pd.querySelector('.nav a[aria-current=page]').dataset.view, 'settings');
-  for (const [id, key] of [['meet-shots', 'meetShots'], ['meet-suggest', 'meetSuggest']]) { assert.equal($(id).checked, true); $(id).checked = false; $(id).dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored[key], false); }
+  for (const [id, key] of [['meet-suggest', 'meetSuggest']]) { assert.equal($(id).checked, true); $(id).checked = false; $(id).dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored[key], false); }
   $('meet-record').checked = false; $('meet-record').dispatchEvent(new page.Event('change')); await settle(5); assert.equal(stored.meetRecord, false);
   // Transcripts: calls by day, the time on the clock, the first 50 turns and more on request.
   page.location.hash = '#transcripts'; await settle(10);
@@ -704,10 +708,10 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   }
   // The recording bar: Recording, the time, Ask, Freeze, Loop, Hide and Discard. No Stop: the recording ends with the call.
   const recorder = read('meet-recorder.js');
-  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, instead, live, freeze, loop, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
+  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, shoot, instead, live, freeze, loop, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
   assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
   assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
-  assert.match(recorder, /SHOT_FIRST_MS = 2 \* 60 \* 1000, SHOT_EVERY_MS = 15 \* 60 \* 1000, SHOT_MAX = 5/, 'a few screenshots per call');
+  assert.doesNotMatch(recorder, /SHOT_EVERY_MS|meetShots|toBlob/, 'no automatic screenshots'); assert.ok(manifest.host_permissions.includes('<all_urls>'), 'needed to capture the tab from the bar');
   assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush, bar: /); assert.match(recorder, /current.flushing \?\?= /, 'questions asked together share one flush'); assert.match(recorder, /await current.rotating\?.catch/, 'a part ending at the end of the call is sent before the end');
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');
