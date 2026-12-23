@@ -14,12 +14,16 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  const w = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', url: 'https://meet.google.com/abc-defg-hij' }).window;
  class Track { constructor(kind, settings = {}) { this.kind = kind; this.settings = settings; this.enabled = true; this.readyState = 'live'; this.contentHint = ''; } getSettings() { return this.settings; } stop() { this.readyState = 'ended'; } }
  class Sender { constructor(track) { this.sent = track; } get track() { return this.sent; } async replaceTrack(track) { this.sent = track; } }
- class PC { constructor() { this.senders = []; this.connectionState = 'connected'; } getSenders() { return this.senders; } addTrack(track) { const s = new Sender(track); this.senders.push(s); return s; } addTransceiver() {} async setLocalDescription() {} }
+ class PC { constructor() { this.senders = []; this.connectionState = 'connected'; } getSenders() { return this.senders; } getReceivers() { return this.receivers || []; } addTrack(track) { const s = new Sender(track); this.senders.push(s); return s; } addTransceiver() {} async setLocalDescription() {} }
  let written = 0, frames = true;
  Object.assign(w, { RTCPeerConnection: PC, RTCRtpSender: Sender,
   MediaStreamTrackProcessor: class { constructor() { this.readable = { getReader: () => ({ read: () => frames ? Promise.resolve({ value: { displayWidth: 640, displayHeight: 360, close() {} } }) : new Promise(() => {}), cancel: async () => {} }) }; } },
   MediaStreamTrackGenerator: class extends Track { constructor() { super('video'); this.still = true; this.writable = { getWriter: () => ({ write: async () => { written++; }, close: async () => {} }) }; } },
   OffscreenCanvas: class { getContext() { return { drawImage() {} }; } }, VideoFrame: class { close() {} } });
+ class Stream { constructor(tracks) { this.tracks = tracks; } getVideoTracks() { return this.tracks.filter(t => t.kind === 'video'); } }
+ w.MediaStream = Stream;
+ Object.defineProperty(w.HTMLMediaElement.prototype, 'srcObject', { configurable: true, enumerable: true, get() { return this.showing || null; }, set(v) { this.showing = v; } });
+ w.HTMLMediaElement.prototype.play = async () => {};
  w.eval(read('meet-freeze-page.js'));
  const ask = async (on, ms = 30) => { w.document.dispatchEvent(new w.CustomEvent('superchrome-freeze', { detail: on ? 'on' : 'off' })); await wait(ms); return w.document.documentElement.dataset.superchromeFreeze; };
  const pc = new w.RTCPeerConnection();
@@ -43,6 +47,19 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  frames = false; w.document.dispatchEvent(new w.CustomEvent('superchrome-freeze', { detail: 'on' })); await wait(20);
  assert.equal(await ask(false), 'off'); await wait(1600); assert.equal(camera.track, cam, 'cancelled while waiting for a frame');
  assert.equal(w.document.documentElement.dataset.superchromeFreeze, 'off');
+
+ // Your own tile shows the still; everyone else's video and shared screens do not.
+ frames = true;
+ const tile = track => { const v = w.document.createElement('video'); w.document.body.append(v); v.srcObject = new Stream([track]); return v; };
+ const theirs = new Track('video'); pc.receivers = [{ track: theirs }];
+ const own = tile(cam), other = tile(theirs), screenTile = tile(screen), ownStream = own.srcObject;
+ await ask(true); const shown = v => v.showing.getVideoTracks()[0];
+ assert.ok(shown(own).still, 'you see yourself frozen'); assert.equal(own.srcObject, ownStream, 'Meet still finds its own stream');
+ assert.equal(shown(other), theirs); assert.equal(shown(screenTile), screen);
+ const own2 = tile(cam); assert.ok(shown(own2).still, 'a tile Meet draws again is frozen at once');
+ const newer = new Stream([cam2]); own.srcObject = newer; assert.ok(shown(own).still);
+ own2.srcObject = null; assert.equal(own2.showing, null, 'Meet can clear a tile');
+ await ask(false); assert.equal(own.showing, newer, 'your tile is live again'); assert.equal(own.srcObject, newer);
 
  // The extension side, on the same page.
  frames = true; let onMessage, inCall = true;

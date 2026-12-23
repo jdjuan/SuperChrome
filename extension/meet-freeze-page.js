@@ -2,7 +2,7 @@
  if (window.__superChromeMeetFreeze) return;
  window.__superChromeMeetFreeze = true;
  // Runs inside the Meet page. "Freeze" replaces the camera video you send with a still of its current frame, so you
- // look frozen to everyone else; unfreezing puts the live camera back. The call never reconnects, the camera stays on,
+ // look frozen to everyone else and in your own tile; unfreezing puts the live camera back. The call never reconnects, the camera stays on,
  // and nothing touches your video until you freeze. Shared screens and all audio are left alone.
  // meet-freeze.js asks with a "superchrome-freeze" event ("on" or "off"); the answer is data-superchrome-freeze on
  // <html>: "on", "off", "wait", or "error:camera" (no camera video to freeze) and "error:failed".
@@ -48,7 +48,45 @@
   }
   return swaps;
  }
- const coverQuietly = () => { try { cover().forEach(swap => swap.catch(() => {})); } catch { /* never get in Meet's way */ } };
+ const coverQuietly = () => { try { cover().forEach(swap => swap.catch(() => {})); coverMine(); } catch { /* never get in Meet's way */ } };
+
+ // Your own tile shows the still too, so you see what everyone sees. Meet keeps reading its own stream from it.
+ const Media = window.HTMLMediaElement.prototype, source = Object.getOwnPropertyDescriptor(Media, 'srcObject');
+ const tiles = new Map(); // your tile's <video> -> the stream Meet gave it
+ const isMine = stream => {
+  const tracks = stream?.getVideoTracks?.() || [];
+  if (!tracks.length || !tracks.every(isCamera)) return false;
+  const theirs = new Set([...connections].flatMap(pc => pc.getReceivers().map(receiver => receiver.track)));
+  return !tracks.some(track => theirs.has(track));
+ };
+ function show(video, stream) { source.set.call(video, stream); video.play?.()?.catch(() => {}); }
+ function coverMine() {
+  if (!still) return;
+  for (const video of tiles.keys()) if (!video.isConnected) uncover(video);
+  const pages = [document, window.documentPictureInPicture?.window?.document].filter(Boolean);
+  for (const video of pages.flatMap(page => [...page.querySelectorAll('video')])) {
+   const stream = source.get.call(video);
+   if (stream === still.stream || !isMine(stream)) continue;
+   tiles.set(video, stream);
+   show(video, still.stream);
+  }
+ }
+ function uncover(video) {
+  const stream = tiles.get(video), covered = source.get.call(video) === still?.stream;
+  tiles.delete(video);
+  if (covered) show(video, stream);
+ }
+ Object.defineProperty(Media, 'srcObject', { ...source,
+  get() { return tiles.has(this) ? tiles.get(this) : source.get.call(this); },
+  set(stream) {
+   if (still && this.localName === 'video' && this.isConnected && isMine(stream)) {
+    tiles.set(this, stream);
+    if (source.get.call(this) !== still.stream) source.set.call(this, still.stream);
+    return;
+   }
+   tiles.delete(this);
+   source.set.call(this, stream);
+  } });
 
  for (const name of ['addTrack', 'addTransceiver', 'setLocalDescription']) {
   const native = PC.prototype[name];
@@ -100,7 +138,7 @@
    coverQuietly();
   };
   const timer = setInterval(paint, FRAME_MS);
-  return { track, paint, stop() { clearInterval(timer); writer.close().catch(() => {}); track.stop(); } };
+  return { track, stream: new MediaStream([track]), paint, stop() { clearInterval(timer); writer.close().catch(() => {}); track.stop(); } };
  }
 
  async function freeze() {
@@ -117,6 +155,7 @@
    const swaps = cover();
    made.paint();
    await Promise.all(swaps);
+   coverMine();
    if (mine !== turn) return;
    if (!held.size) throw new Error('nothing to freeze');
    say('on');
@@ -129,6 +168,7 @@
  async function thaw() {
   turn++;
   const old = still, back = [...held];
+  try { [...tiles.keys()].forEach(uncover); } catch { /* never get in Meet's way */ }
   still = null; held.clear();
   await Promise.all(back.map(([sender, track]) => replaceTrack.call(sender, track).catch(() => {})));
   old?.stop();
