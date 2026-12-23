@@ -53,18 +53,22 @@
   try { await chrome.tabs.sendMessage(activeTab.id, { type: 'meetShowBar' }); showBar.hidden = true; } catch { say('Open the Meet or Zoom tab first.'); }
  });
 
- // Freeze my video: works in the Google Meet call of this tab, recorded or not (meet-freeze.js).
+ // Loop my video: works in the Google Meet call of this tab, recorded or not (meet-freeze.js).
  const freeze = $('meet-freeze'), freezeText = $('meet-freeze-text'), KEYS = /Mac/.test(navigator.platform) ? '⌥⇧F' : 'Alt+Shift+F';
+ let freezeTimer = 0;
  async function showFreeze(toggle = false) {
   let reply = null;
   const onMeet = activeTab?.id != null && /^https:\/\/meet\.google\.com\//.test(activeTab.url || '');
   try { if (onMeet) reply = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetFreeze', toggle }); } catch { /* the tab was open before SuperChrome was updated */ }
-  freeze.disabled = !reply?.available && !reply?.frozen;
-  freeze.textContent = reply?.frozen ? 'Unfreeze' : 'Freeze';
+  clearTimeout(freezeTimer);
+  if (reply?.left) freezeTimer = setTimeout(showFreeze, 500);
+  freeze.disabled = !reply?.available && !reply?.frozen && !reply?.left;
+  freeze.textContent = reply?.frozen ? 'Go live' : reply?.left ? 'Cancel' : 'Loop me';
   freeze.setAttribute('aria-pressed', String(!!reply?.frozen));
-  freezeText.textContent = reply?.frozen ? 'You look frozen to everyone in the call.'
+  freezeText.textContent = reply?.frozen ? 'Everyone in the call sees your loop.'
+   : reply?.left ? `Recording you: ${reply.left}s left. You are still live.`
    : onMeet && (!reply || (reply.inCall && !reply.available)) ? 'Reload the Meet tab once to use this.'
-   : `In a Google Meet call, everyone sees a still of you until you unfreeze. Your microphone is not changed. Shortcut: ${KEYS}.`;
+   : `Records 10 seconds of you in a Google Meet call, then everyone sees them on repeat until you go live. Your microphone is not changed. Shortcut: ${KEYS}.`;
  }
  freeze.addEventListener('click', async () => { await showFreeze(true); setTimeout(showFreeze, 300); });
 

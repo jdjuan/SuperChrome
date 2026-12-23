@@ -36,7 +36,7 @@
 
  // ---- on-page UI: one small bar at the top while recording, one card after the call ------------------
  // The bar: Recording, the time, Ask (Call Coach: ask the AI about the call; suggested questions show under the bar),
- // Freeze (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
+ // Loop me (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
  function makeUI() {
   const host = document.createElement('superchrome-meet-recorder');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483647;';
@@ -76,10 +76,10 @@
   ask.title = 'Ask the AI about this call. It answers from what was said so far.';
   hide.title = 'Hide this bar and Call Coach, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
   skip.title = "Stop recording and delete this call's recording";
-  // Freeze: everyone else sees a still of you until you press it again.
-  const freeze = el('button', 'quiet freeze', 'Freeze'), frozen = el('span', 'frozen', 'You look frozen'), freezer = globalThis.SuperChromeMeetFreeze;
-  freeze.title = `Freeze your video: everyone sees a still of you until you unfreeze (${freezer?.keys}). Your microphone is not changed.`;
-  const showFreeze = () => { const on = !!freezer?.frozen(); freeze.hidden = !on && !freezer?.available(); frozen.hidden = !on; freeze.textContent = on ? 'Unfreeze' : 'Freeze'; freeze.setAttribute('aria-pressed', String(on)); };
+  // Loop me: records ten seconds of you, then everyone sees them on repeat until you go live.
+  const freeze = el('button', 'quiet freeze', 'Loop me'), frozen = el('span', 'frozen', ''), freezer = globalThis.SuperChromeMeetFreeze;
+  freeze.title = `Records 10 seconds of you, then everyone sees them on repeat until you go live (${freezer?.keys}). Your microphone is not changed.`;
+  const showFreeze = () => { const on = !!freezer?.frozen(), left = freezer?.left() || 0; freeze.hidden = !on && !left && !freezer?.available(); frozen.hidden = !on && !left; frozen.textContent = left ? `Loop in ${left}s` : 'You are on loop'; freeze.textContent = on ? 'Go live' : left ? 'Cancel' : 'Loop me'; freeze.setAttribute('aria-pressed', String(on)); };
   freeze.addEventListener('click', () => freezer?.toggle());
   freezer?.onChange(showFreeze); showFreeze();
   pill.append(el('i', 'dot'), label, time, ask, frozen, freeze, hide, skip);

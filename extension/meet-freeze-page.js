@@ -1,14 +1,16 @@
 (() => {
  if (window.__superChromeMeetFreeze) return;
  window.__superChromeMeetFreeze = true;
- // Runs inside the Meet page. "Freeze" replaces the camera video you send with a still of its current frame, so you
- // look frozen to everyone else and in your own tile; unfreezing puts the live camera back. The call never reconnects, the camera stays on,
- // and nothing touches your video until you freeze. Shared screens and all audio are left alone.
+ // Runs inside the Meet page. "Loop my video" records ten seconds of the camera video you send, while you are still
+ // live, then sends that recording over and over in its place, to everyone else and in your own tile. It plays
+ // backwards first and then forwards, so neither the start nor the repeats jump. Going live puts the camera back. The
+ // call never reconnects, the camera stays on, and nothing touches your video until you ask. The recording stays in
+ // this tab's memory and is gone when you go live. Shared screens and all audio are left alone.
  // meet-freeze.js asks with a "superchrome-freeze" event ("on" or "off"); the answer is data-superchrome-freeze on
- // <html>: "on", "off", "wait", or "error:camera" (no camera video to freeze) and "error:failed".
+ // <html>: "off", "rec:7" (seconds left), "on", or "error:camera" (no camera video), "error:changed", "error:failed".
  const PC = window.RTCPeerConnection, Sender = window.RTCRtpSender;
  if (typeof PC !== 'function' || typeof Sender !== 'function') return;
- const FRAME_MS = 200, GRAB_MS = 1500;
+ const RECORD_MS = 10000, STALL_MS = 3000, TICK_MS = 200, CODEC = 'vp8';
  const connections = new Set(), shared = new WeakSet(), held = new Map(); // held: sender -> the live track it should have
  const replaceTrack = Sender.prototype.replaceTrack, trackOf = Object.getOwnPropertyDescriptor(Sender.prototype, 'track');
  const sent = sender => trackOf.get.call(sender);
@@ -36,7 +38,7 @@
   }
   return all;
  };
- // While frozen, every camera sender carries the still. Also covers what Meet adds later (a reconnect).
+ // While looping, every camera sender carries the loop. Also covers what Meet adds later (a reconnect).
  function cover() {
   if (!still) return [];
   const swaps = [];
@@ -50,7 +52,7 @@
  }
  const coverQuietly = () => { try { cover().forEach(swap => swap.catch(() => {})); coverMine(); } catch { /* never get in Meet's way */ } };
 
- // Your own tile shows the still too, so you see what everyone sees. Meet keeps reading its own stream from it.
+ // Your own tile shows the loop too, so you see what everyone sees. Meet keeps reading its own stream from it.
  const Media = window.HTMLMediaElement.prototype, source = Object.getOwnPropertyDescriptor(Media, 'srcObject');
  const tiles = new Map(); // your tile's <video> -> the stream Meet gave it
  const isMine = stream => {
@@ -98,68 +100,140 @@
   };
  }
  // Meet still sees its own camera track on the connection: it stops the track it finds there when you turn the camera
- // off, which has to be the camera and never the still.
+ // off, which has to be the camera and never the loop.
  Object.defineProperty(Sender.prototype, 'track', { ...trackOf, get() { const live = held.get(this); return live && sent(this) === still?.track ? live : sent(this); } });
- // Meet puts in a new track when you switch cameras, change the background or turn the camera back on: while frozen it
- // is only remembered, for when you unfreeze.
+ // Meet puts in a new track when you switch cameras, change the background or turn the camera back on: while looping it
+ // is only remembered, for when you go live.
  Sender.prototype.replaceTrack = function (track) {
-  if (still && isCamera(track)) { held.set(this, track); return replaceTrack.call(this, still.track); }
+  if (still && isCamera(track)) { held.set(this, track); still.tick(); return replaceTrack.call(this, still.track); }
   held.delete(this);
   return replaceTrack.apply(this, arguments);
  };
 
- // The frame being sent right now, with Meet's background effects in it. Copied, so the camera gets its frame back.
- async function grab(track) {
-  const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
-  let timer;
+ // Ten seconds of the frames being sent, with Meet's background effects in them. Every frame is compressed on its own
+ // (a few dozen MB in all), so they can be shown in any order.
+ async function record(live, mine) {
+  const chunks = [], reader = new MediaStreamTrackProcessor({ track: live, maxBufferSize: 5 }).readable.getReader();
+  let failed = null, encoder = null, size = null, start = 0, stall = 0;
+  const alive = () => { clearTimeout(stall); stall = setTimeout(() => reader.cancel().catch(() => {}), STALL_MS); };
   try {
-   const timeout = new Promise(resolve => { timer = setTimeout(resolve, GRAB_MS, null); });
-   const read = reader.read();
-   const result = await Promise.race([read, timeout]);
-   if (!result) { read.then(late => late.value?.close(), () => {}); return null; }
-   const frame = result.value;
-   if (!frame) return null;
-   const canvas = new OffscreenCanvas(frame.displayWidth, frame.displayHeight);
-   canvas.getContext('2d').drawImage(frame, 0, 0);
-   frame.close();
-   return canvas;
-  } finally { clearTimeout(timer); reader.cancel().catch(() => {}); }
+   alive();
+   for (;;) {
+    const { value: frame, done } = await reader.read();
+    if (done || mine !== turn || failed || !live.enabled) { frame?.close(); break; }
+    alive();
+    const now = performance.now();
+    if (!encoder) {
+     start = now;
+     size = { codedWidth: frame.displayWidth, codedHeight: frame.displayHeight };
+     encoder = new VideoEncoder({ output: chunk => chunks.push(chunk), error: error => { failed = error; } });
+     encoder.configure({ codec: CODEC, width: size.codedWidth, height: size.codedHeight, bitrate: 30e6, framerate: 30, latencyMode: 'realtime' });
+    }
+    if (encoder.encodeQueueSize < 30) encoder.encode(frame, { keyFrame: true });
+    frame.close();
+    const left = RECORD_MS - (now - start);
+    if (left <= 0) {
+     await encoder.flush();
+     return chunks.length > 1 ? { chunks, size, step: (now - start) / (chunks.length - 1) } : null;
+    }
+    say(`rec:${Math.ceil(left / 1000)}`);
+   }
+   if (failed) throw failed;
+   return null;
+  } finally {
+   clearTimeout(stall); reader.cancel().catch(() => {});
+   if (encoder && encoder.state !== 'closed') encoder.close();
+  }
  }
- // A video track that repeats one picture. Written frame by frame, so it also works while the tab is in the background.
- function makeStill(canvas, live) {
+ // The video track that plays the recording. The live camera sets the pace, one frame for each of its frames: page
+ // timers slow down to one a second when the Meet tab is in the background, camera frames do not.
+ function makeLoop({ chunks, size, step }, live) {
   const track = new MediaStreamTrackGenerator({ kind: 'video' }), writer = track.writable.getWriter();
   track.contentHint = live.contentHint;
-  const paint = () => {
-   // Camera off in Meet while frozen: the still goes dark with it.
-   const lives = [...held.values()];
-   track.enabled = !lives.length || lives.some(t => t.enabled && t.readyState === 'live');
-   const frame = new VideoFrame(canvas, { timestamp: Math.round(performance.now() * 1000) });
-   writer.write(frame).catch(() => frame.close());
+  const last = chunks.length - 1;
+  let n = 0, base = performance.now(), decoder = null, errors = 0, stopped = false, pacer = null, reader = null, started;
+  const ready = new Promise(resolve => { started = resolve; });
+  const decode = chunk => {
+   if (!decoder || decoder.state === 'closed') { // also when Chrome takes back a decoder that sat idle
+    decoder = new VideoDecoder({
+     output: frame => {
+      errors = 0;
+      if (!stopped && writer.desiredSize > 0) {
+       const copy = new VideoFrame(frame, { timestamp: Math.round(performance.now() * 1000) });
+       writer.write(copy).then(() => started(true), () => copy.close());
+      }
+      frame.close();
+     },
+     error: () => { if (++errors > 5 && !stopped) { started(false); if (still?.track === track) thaw().then(() => say('error:failed')); } },
+    });
+    decoder.configure({ codec: CODEC, ...size, optimizeForLatency: true });
+   }
+   if (decoder.decodeQueueSize < 5) decoder.decode(chunk);
+  };
+  const next = () => {
+   const behind = (performance.now() - base) / step - n;
+   if (behind < -4) return; // this camera is faster than the recording
+   if (behind > 30) base = performance.now() - n * step; // the camera was off for a while: go on from here
+   const at = n % (2 * last);
+   decode(chunks[at <= last ? last - at : at - last]);
+   n += behind > 4 && behind <= 30 ? 2 : 1;
+  };
+  async function follow(camera) {
+   if (pacer === camera || stopped) return;
+   pacer = camera;
+   reader?.cancel().catch(() => {});
+   const mine = reader = new MediaStreamTrackProcessor({ track: camera }).readable.getReader();
+   try {
+    while (!stopped && reader === mine) {
+     const { value, done } = await mine.read();
+     if (done) break;
+     value.close();
+     if (!stopped && reader === mine) next();
+    }
+   } catch { /* the camera went away */ }
+   if (reader === mine) pacer = reader = null;
+  }
+  const tick = () => {
+   // Camera off in Meet while looping: the loop goes dark with it.
+   const lives = [...held.values()].filter(Boolean), on = lives.find(t => t.enabled && t.readyState === 'live');
+   track.enabled = !lives.length || !!on;
+   if (on) follow(on);
    coverQuietly();
   };
-  const timer = setInterval(paint, FRAME_MS);
-  return { track, stream: new MediaStream([track]), paint, stop() { clearInterval(timer); writer.close().catch(() => {}); track.stop(); } };
+  follow(live);
+  const timer = setInterval(tick, TICK_MS);
+  return { track, stream: new MediaStream([track]), tick, ready, stop() {
+   stopped = true; started(false); clearInterval(timer);
+   reader?.cancel().catch(() => {});
+   if (decoder && decoder.state !== 'closed') decoder.close();
+   writer.close().catch(() => {}); track.stop();
+  } };
  }
 
- async function freeze() {
+ async function loop() {
   if (still) return say('on');
   const mine = ++turn;
-  say('wait');
   let made = null;
   try {
    const live = senders().map(sent).find(track => isCamera(track) && track.enabled && track.readyState === 'live');
-   const canvas = live && await grab(live);
+   if (!live) return say('error:camera');
+   say(`rec:${RECORD_MS / 1000}`);
+   const recording = await record(live, mine);
    if (mine !== turn) return;
-   if (!canvas) return say('error:camera');
-   still = made = makeStill(canvas, live);
-   const swaps = cover();
-   made.paint();
-   await Promise.all(swaps);
+   if (!recording) return say('error:changed');
+   made = makeLoop(recording, live);
+   const timeout = setTimeout(() => made.stop(), STALL_MS), playing = await made.ready;
+   clearTimeout(timeout);
+   if (mine !== turn) return made.stop();
+   if (!playing) throw new Error('nothing to play');
+   still = made;
+   await Promise.all(cover());
+   if (mine !== turn) return;
    coverMine();
-   if (mine !== turn) return;
-   if (!held.size) throw new Error('nothing to freeze');
+   if (!held.size) throw new Error('nothing to replace');
    say('on');
   } catch {
+   made?.stop();
    if (mine !== turn) return;
    await thaw();
    say('error:failed');
@@ -174,6 +248,6 @@
   old?.stop();
   say('off');
  }
- document.addEventListener('superchrome-freeze', event => { if (event.detail === 'on') freeze(); else thaw(); });
+ document.addEventListener('superchrome-freeze', event => { if (event.detail === 'on') loop(); else thaw(); });
  say('off');
 })();

@@ -1,4 +1,4 @@
-// Freeze my video (Google Meet): the page side swaps only the camera, keeps the still through Meet's own changes,
+// Loop my video (Google Meet): the page side records the camera, swaps only the camera, keeps the loop through Meet's own changes,
 // and gives the live track back; the extension side drives it from the shortcut and the popup.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { JSDOM } = require('jsdom');
@@ -15,25 +15,32 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  class Track { constructor(kind, settings = {}) { this.kind = kind; this.settings = settings; this.enabled = true; this.readyState = 'live'; this.contentHint = ''; } getSettings() { return this.settings; } stop() { this.readyState = 'ended'; } }
  class Sender { constructor(track) { this.sent = track; } get track() { return this.sent; } async replaceTrack(track) { this.sent = track; } }
  class PC { constructor() { this.senders = []; this.connectionState = 'connected'; } getSenders() { return this.senders; } getReceivers() { return this.receivers || []; } addTrack(track) { const s = new Sender(track); this.senders.push(s); return s; } addTransceiver() {} async setLocalDescription() {} }
- let written = 0, frames = true;
+ let written = 0, frames = true, clock = 0; const played = [];
+ Object.defineProperty(w, 'performance', { configurable: true, value: { now: () => clock } }); // each camera frame is 100 ms, so ten seconds pass quickly
  Object.assign(w, { RTCPeerConnection: PC, RTCRtpSender: Sender,
-  MediaStreamTrackProcessor: class { constructor() { this.readable = { getReader: () => ({ read: () => frames ? Promise.resolve({ value: { displayWidth: 640, displayHeight: 360, close() {} } }) : new Promise(() => {}), cancel: async () => {} }) }; } },
-  MediaStreamTrackGenerator: class extends Track { constructor() { super('video'); this.still = true; this.writable = { getWriter: () => ({ write: async () => { written++; }, close: async () => {} }) }; } },
-  OffscreenCanvas: class { getContext() { return { drawImage() {} }; } }, VideoFrame: class { close() {} } });
+  MediaStreamTrackProcessor: class { constructor() { this.readable = { getReader: () => ({ read: () => frames ? wait(1).then(() => { clock += 100; return { value: { displayWidth: 640, displayHeight: 360, close() {} } }; }) : new Promise(resolve => { this.end = resolve; }), cancel: async () => this.end?.({ done: true }) }) }; } },
+  MediaStreamTrackGenerator: class extends Track { constructor() { super('video'); this.still = true; this.writable = { getWriter: () => ({ desiredSize: 1, write: async () => { written++; }, close: async () => {} }) }; } },
+  VideoEncoder: class { constructor(o) { this.o = o; this.n = 0; this.state = 'configured'; this.encodeQueueSize = 0; } configure() {} encode(f, o) { assert.ok(o.keyFrame); this.o.output(this.n++); } async flush() {} close() { this.state = 'closed'; } },
+  VideoDecoder: class { constructor(o) { this.o = o; this.state = 'configured'; this.decodeQueueSize = 0; } configure() {} decode(chunk) { played.push(chunk); this.o.output({ close() {} }); } close() { this.state = 'closed'; } },
+  VideoFrame: class { close() {} } });
  class Stream { constructor(tracks) { this.tracks = tracks; } getVideoTracks() { return this.tracks.filter(t => t.kind === 'video'); } }
  w.MediaStream = Stream;
  Object.defineProperty(w.HTMLMediaElement.prototype, 'srcObject', { configurable: true, enumerable: true, get() { return this.showing || null; }, set(v) { this.showing = v; } });
  w.HTMLMediaElement.prototype.play = async () => {};
  w.eval(read('meet-freeze-page.js'));
- const ask = async (on, ms = 30) => { w.document.dispatchEvent(new w.CustomEvent('superchrome-freeze', { detail: on ? 'on' : 'off' })); await wait(ms); return w.document.documentElement.dataset.superchromeFreeze; };
+ const settled = async () => { for (let i = 0; i < 400 && /^rec/.test(w.document.documentElement.dataset.superchromeFreeze); i++) await wait(5); };
+ const ask = async (on, ms = 30) => { w.document.dispatchEvent(new w.CustomEvent('superchrome-freeze', { detail: on ? 'on' : 'off' })); await wait(ms); if (on) await settled(); return w.document.documentElement.dataset.superchromeFreeze; };
  const pc = new w.RTCPeerConnection();
- assert.equal(await ask(true), 'error:camera', 'nothing to freeze without a camera');
+ assert.equal(await ask(true), 'error:camera', 'nothing to loop without a camera');
  const cam = new Track('video'), voice = new Track('audio'), screen = new Track('video', { displaySurface: 'window' }), hinted = new Track('video'); hinted.contentHint = 'detail';
  const [camera, mic, share, share2] = [cam, voice, screen, hinted].map(t => pc.addTrack(t));
- assert.equal(await ask(true), 'on');
- assert.ok(camera.sent.still, 'the camera sender carries the still'); assert.equal(cam.readyState, 'live', 'the camera itself stays on');
+ const starting = ask(true); await wait(20); assert.match(w.document.documentElement.dataset.superchromeFreeze, /^rec:\d+$/); assert.equal(camera.sent, cam, 'live while recording');
+ assert.equal(await starting, 'on');
+ assert.ok(camera.sent.still, 'the camera sender carries the loop'); assert.equal(cam.readyState, 'live', 'the camera itself stays on');
  assert.equal(mic.track, voice); assert.equal(share.track, screen); assert.equal(share2.track, hinted);
- await wait(450); assert.ok(written >= 3, 'the still keeps being sent');
+ await wait(450); assert.ok(written >= 3, 'the loop keeps being sent');
+ const last = Math.max(...played); assert.ok(last >= 99, 'ten seconds of frames'); assert.equal(played[0], last, 'starts from the last recorded frame');
+ assert.ok(played.length > last + 20, 'it repeats'); assert.ok(played.every((c, i) => !i || Math.abs(c - played[i - 1]) <= 2), 'and never jumps');
  const cam2 = new Track('video'); await camera.replaceTrack(cam2);
  assert.ok(camera.sent.still, 'switching cameras does not unfreeze');
  const late = pc.addTrack(new Track('video')); assert.ok(late.sent.still, 'a sender added while frozen is covered at once');
@@ -45,7 +52,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  await ask(false); assert.equal(camera.track, null);
  await camera.replaceTrack(cam); assert.equal(camera.track, cam, 'untouched when not frozen');
  frames = false; w.document.dispatchEvent(new w.CustomEvent('superchrome-freeze', { detail: 'on' })); await wait(20);
- assert.equal(await ask(false), 'off'); await wait(1600); assert.equal(camera.track, cam, 'cancelled while waiting for a frame');
+ assert.equal(await ask(false), 'off'); await wait(3200); assert.equal(camera.track, cam, 'cancelled while recording');
  assert.equal(w.document.documentElement.dataset.superchromeFreeze, 'off');
 
  // Your own tile shows the still; everyone else's video and shared screens do not.
@@ -67,12 +74,13 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  w.SuperChromeCallSite = { id: 'meet', inCall: () => inCall };
  w.eval(read('meet-freeze.js'));
  const status = toggle => { let r; onMessage({ type: 'meetFreeze', toggle }, null, x => { r = x; }); return r; };
- assert.deepEqual({ ...status() }, { inCall: true, available: true, frozen: false });
+ assert.deepEqual({ ...status() }, { inCall: true, available: true, frozen: false, left: 0 });
  const press = () => w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'KeyF', altKey: true, shiftKey: true, cancelable: true }));
- press(); await wait(30); assert.equal(status().frozen, true, 'the shortcut freezes');
+ press(); await wait(20); assert.ok(status().left > 0); press(); await wait(20); assert.deepEqual([status().left, status().frozen], [0, false], 'pressing again while recording cancels');
+ press(); await wait(20); await settled(); assert.equal(status().frozen, true, 'the shortcut loops');
  assert.ok(w.document.querySelector('superchrome-meet-freeze'), 'says so when there is no recording bar');
  status(true); await wait(30); assert.equal(status().frozen, false, 'the popup unfreezes');
- press(); await wait(30); inCall = false; await wait(3300); assert.equal(status().frozen, false, 'leaving the call unfreezes');
+ press(); await wait(20); await settled(); assert.equal(status().frozen, true); inCall = false; await wait(3300); assert.equal(status().frozen, false, 'leaving the call unfreezes');
  console.log('Meet freeze checks passed');
  process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });
