@@ -50,7 +50,11 @@
  async function checkDisk(){
   try{
    const m=await (await fetch(chrome.runtime.getURL('manifest.json'),{cache:'no-store'})).json();
-   if(m.version&&m.version!==current){document.body.classList.add('update-only');reload.hidden=false;reload.textContent=`Finish updating to v${m.version}`;copy.hidden=true;now.hidden=true;steps.hidden=true;check.hidden=true;status.textContent='';return true;}
+   if(m.version&&m.version!==current){
+    // During a recorded call it waits, and the popup stays as it is: restarting now would stop the recording.
+    const reply=await (async()=>chrome.runtime.sendMessage({type:'superChromeUpdateWaits'}))().catch(()=>null);
+    if(reply?.waiting){copy.hidden=now.hidden=true;status.textContent=`v${m.version} is installed. It starts when your call ends.`;pill('ok',`v${current}`,status.textContent);return true;}
+    document.body.classList.add('update-only');reload.hidden=false;reload.textContent=`Finish updating to v${m.version}`;copy.hidden=true;now.hidden=true;steps.hidden=true;check.hidden=true;status.textContent='';return true;}
   }catch{}
   return false;
  }
@@ -58,7 +62,7 @@
  function showJob(j){
   if(!j||Date.now()-(j.at||0)>600000){nowStatus.hidden=true;now.disabled=false;now.textContent='Update now';return;}
   nowStatus.hidden=false;nowStatus.textContent=j.message||'';nowStatus.dataset.s=j.state;
-  now.disabled=j.state!=='error';now.textContent={running:'Updating…',done:'Restarting…',current:'Up to date'}[j.state]||'Try again';
+  now.disabled=j.state!=='error';now.textContent={running:'Updating…',done:'Restarting…',waiting:'After your call',current:'Up to date'}[j.state]||'Try again';
  }
  chrome.storage.local.get('superChromeUpdateJob').then(s=>showJob(s.superChromeUpdateJob)).catch(()=>{});
  chrome.storage.onChanged?.addListener((c,area)=>{if(area==='local'&&c.superChromeUpdateJob)showJob(c.superChromeUpdateJob.newValue);});

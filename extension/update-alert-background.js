@@ -142,7 +142,8 @@
         if (result.installed === false) { await job({ state: 'current', message: result.message || 'Already up to date.' }); return resolve(true); }
         await chrome.storage.local.set({ superChromeJustUpdated: result.version || '' });
         await job({ state: 'done', message: result.message || 'Installed. SuperChrome restarts itself now.' });
-        globalThis.checkForInstalledUpdate?.(true); // reload as soon as the new manifest is stable
+        // Reload as soon as the new manifest is stable, or once the call in progress is over.
+        Promise.resolve(globalThis.checkForInstalledUpdate?.(true)).then(outcome => { if (outcome === 'waiting') job({ state: 'waiting', message: 'Installed. It starts when your call ends, so the recording isn’t cut.' }); });
         resolve(true);
       });
       port.onDisconnect.addListener(() => {

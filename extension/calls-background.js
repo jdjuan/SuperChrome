@@ -547,6 +547,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   chrome.notifications.clear(id);
  });
  chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
+ chrome.runtime.onInstalled?.addListener(() => { sweep().catch(() => {}); }); // a transcript cut short by an update goes on
  badge();
  globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState };
 })();
