@@ -706,10 +706,10 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    assert.equal(r.querySelector('.cue').hidden, true, 'one talk nudge per 10 minutes');
    coach.stop();
   }
-  // The recording bar: Recording, the time, Ask, Freeze, Loop, Hide and Discard. No Stop: the recording ends with the call.
+  // The bar itself is checked in call-bar.cjs.
   const recorder = read('meet-recorder.js');
-  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, shoot, instead, live, freeze, loop, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
-  assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
+  assert.doesNotMatch(recorder, /'Stop'/);
+  assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: barHidden \}\)/);
   assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
   assert.doesNotMatch(recorder, /SHOT_EVERY_MS|meetShots|toBlob/, 'no automatic screenshots'); assert.ok(manifest.host_permissions.includes('<all_urls>'), 'needed to capture the tab from the bar');
   assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush, bar: /); assert.match(recorder, /current.flushing \?\?= /, 'questions asked together share one flush'); assert.match(recorder, /await current.rotating\?.catch/, 'a part ending at the end of the call is sent before the end');

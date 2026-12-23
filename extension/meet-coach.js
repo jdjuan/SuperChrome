@@ -16,7 +16,7 @@
   :host{--wash:#e7eefc;--line:#d6deeb;--warn:#8a5300;--warnwash:#fff1d6;--q:#edf1f8;--shadow:0 12px 36px #0f1b3333}
   :host([data-superchrome-theme=dark]){--wash:#2a3d61;--line:#3b4b68;--warn:#ffd28a;--warnwash:#43361c;--q:#2a3a57;--shadow:0 12px 36px #0009}
   *{box-sizing:border-box}
-  .stack{position:fixed;top:54px;left:50%;transform:translateX(-50%);width:min(380px,calc(100vw - 24px));max-height:calc(100vh - 70px);display:flex;flex-direction:column;gap:8px;
+  .stack{position:fixed;top:calc(58px + var(--push,0px));left:50%;transform:translateX(-50%);width:min(380px,calc(100vw - 24px));max-height:calc(100vh - 74px - var(--push,0px));display:flex;flex-direction:column;gap:8px;
    font:500 12.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;color:var(--sc-text,#182238)}
   .box{border:1px solid var(--line);border-radius:14px;background:var(--sc-surface,#fff);box-shadow:var(--shadow)}
   button,input{font:inherit;color:inherit;margin:0}
@@ -173,11 +173,9 @@
  }
  addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !hidden && !els.cue.hidden && !typing()) dismiss(); }, true);
 
- // Colors follow what is painted behind (Meet's call screen is dark whatever the system theme is).
+ // The same colors as the bar it hangs under (meet-recorder.js): what is painted at the top of the page.
  function theme() {
-  if (!host || !els) return;
-  const T = globalThis.SuperChromeTheme, box = els.stack.getBoundingClientRect();
-  T?.apply(host, T?.at?.(Math.max(1, box.left - 5), box.top + 20, host) || T?.at?.(Math.round(innerWidth / 2), 60, host));
+  if (host && els) globalThis.SuperChromeTheme?.apply(host, globalThis.SuperChromeTheme.at?.(Math.round(innerWidth / 2), 3, host));
  }
 
  // Runs every second: the suggestion on show and the talk nudge.
@@ -251,6 +249,8 @@
    return true;
   },
   askOpen() { return !!(els && !els.ask.hidden); },
+  // What is open under the bar (its menu, a note) takes this much room: Call Coach starts below it.
+  setPush(px) { host?.style.setProperty('--push', `${px}px`); },
   setHidden(value) { hidden = !!value; if (host) render(); },
   stop() {
    clearInterval(timer); timer = 0; callId = '';

@@ -13,7 +13,7 @@
  const FLUSH_MIN_MS = 3000;
  const SLICE_MS = 30 * 1000, PART_MS = 30 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
- let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '';
+ let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '', barHidden = false;
 
  const site = globalThis.SuperChromeCallSite; // call-site.js: Google Meet or Zoom
  const meetingCode = site.code, inCall = site.inCall, micMuted = site.micMuted, talking = site.talking, title = site.title;
@@ -32,127 +32,202 @@
   reader.readAsDataURL(blob);
  });
 
- // ---- on-page UI: one small bar at the top while recording, one card after the call ------------------
- // The bar: Recording, the time, Ask (Call Coach: ask the AI about the call; suggested questions show under the bar),
- // the camera (a screenshot of the call tab), Freeze and Loop (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
+ // ---- on-page UI: one bar at the top for the whole call, and one card after it -----------------------
+ // The bar has three parts that do not depend on each other: the recording (its menu deletes it, starts it again and
+ // hides the bar), Ask and the camera (they need the recording), and what everyone sees of you: Live, Freeze or Loop
+ // (Google Meet: meet-freeze.js). Deleting the recording never takes the rest away. There is no plain Stop: a
+ // recording ends with the call. Its menu, questions and notes open under the bar, and Call Coach moves below them.
+ const HIDE_KEYS = /Mac/.test(navigator.platform) ? '⌥⇧H' : 'Alt+Shift+H';
+ const ICONS = {
+  ask: 'M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.6A8 8 0 1121 12z', down: 'M6 9l6 6 6-6',
+  camera: 'M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1zM15.5 13a3.5 3.5 0 11-7 0 3.5 3.5 0 017 0z'
+ };
  function makeUI() {
   const host = document.createElement('superchrome-meet-recorder');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483647;';
   const shadow = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   style.textContent = `
-   .pill,.card{position:fixed;display:flex;align-items:center;gap:8px;border:1px solid var(--sc-border,#bdc8da);font:600 12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 6px 20px #0004}
-   .pill{top:12px;left:50%;transform:translateX(-50%);gap:4px;padding:4px 4px 4px 12px;border-radius:999px;white-space:nowrap}
-   .pill .time{margin:0 4px 0 2px}
-   .ask{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--sc-accent,#294cc7);background:transparent;color:var(--sc-accent,#294cc7)}
-   .ask:hover,.ask[aria-expanded=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
-   .ask svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-   .shot{display:inline-flex;align-items:center;gap:5px;color:var(--sc-text,#182238)}
-   .shot svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-   .note{position:fixed;top:56px;left:50%;transform:translateX(-50%);max-width:min(420px,calc(100vw - 24px));box-sizing:border-box;padding:9px 14px;border:1px solid var(--sc-border,#bdc8da);border-radius:12px;font:600 12px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 6px 20px #0004;color:var(--sc-text,#182238);background:var(--sc-surface,#fff)}
-   .freeze[aria-pressed=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff);border-color:var(--sc-accent,#294cc7)}
-   .frozen{margin:0 6px;color:var(--sc-accent,#294cc7)}
-   .card{right:16px;bottom:96px;flex-direction:column;align-items:stretch;gap:8px;width:280px;padding:14px;border-radius:14px;color:var(--sc-text,#182238);background:var(--sc-surface,#fff)}
-   .dot{width:9px;height:9px;border-radius:50%;background:#d93025;flex:none}
-   @media (prefers-reduced-motion:no-preference){.dot{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
-   .time{font-variant-numeric:tabular-nums;color:var(--sc-muted,#526078);font-weight:600}
-   button{font:inherit;font-size:11.5px;padding:5px 10px;border-radius:999px;cursor:pointer;margin:0}
-   .quiet{background:transparent;border-color:transparent;color:var(--sc-muted,#526078)}
-   .quiet:hover{background:var(--sc-button,#edf1f8);color:var(--sc-text,#182238)}
-   .card strong{font-size:13px}.card p{margin:0;font-weight:500;color:var(--sc-muted,#526078)}
-   .track{height:6px;border-radius:999px;background:var(--sc-button,#edf1f8);overflow:hidden}
+   :host{--track:#e4eaf4;--on:#fff;--danger:#b3261e}
+   :host([data-superchrome-theme=dark]){--track:#131c2d;--on:#33476b;--danger:#ffb3bf}
+   *{box-sizing:border-box}
+   .col{position:fixed;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 16px);font:600 12.5px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;color:var(--sc-text,#182238)}
+   .bar,.box{border:1px solid var(--sc-border,#bdc8da);background:var(--sc-surface,#fff);box-shadow:0 6px 22px #0005}
+   .bar{display:flex;align-items:center;gap:3px;padding:4px;border-radius:999px;white-space:nowrap}
+   .bar[data-away]{border-color:#e0a63a;box-shadow:0 0 0 1px #e0a63a,0 6px 22px #0005}
+   .col button{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:6px 11px;border:0;border-radius:999px;background:transparent;color:var(--sc-text,#182238);font:inherit;cursor:pointer}
+   .col button:hover,.col button[aria-expanded=true]{background:var(--sc-button,#edf1f8)}
+   .col button:focus-visible{outline:2px solid var(--sc-accent,#294cc7);outline-offset:1px}
+   .col button:disabled{background:transparent;color:var(--sc-muted,#526078);opacity:.55;cursor:default}
+   svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+   .rec svg{width:13px;height:13px}
+   .dot{width:9px;height:9px;border-radius:50%;background:#e5443a;flex:none}
+   .bar[data-idle] .dot{background:transparent;border:2px solid var(--sc-muted,#526078)}
+   @media (prefers-reduced-motion:no-preference){.bar:not([data-idle]) .dot{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
+   .time{font-variant-numeric:tabular-nums}
+   .sep{width:1px;height:20px;margin:0 3px;background:var(--sc-border,#bdc8da);opacity:.7}
+   .seg{display:inline-flex;padding:2px;border-radius:999px;background:var(--track)}
+   .col .seg button{padding:4px 11px}
+   .col .seg button:hover:not(:disabled):not([data-on=away]),.col .seg button[data-on]{background:var(--on)}
+   .col .seg button[data-on=away],.col .seg button[data-on=away]:hover{background:#ffd28a;color:#3a2a08;opacity:1}
+   .box{border-radius:14px}
+   .menu{display:grid;gap:1px;min-width:250px;padding:6px}
+   .col .menu button{justify-content:space-between;gap:18px;padding:9px 11px;border-radius:9px;text-align:left}
+   .menu kbd{font:inherit;font-weight:500;color:var(--sc-muted,#526078)}
+   .col .danger{color:var(--danger)}
+   .confirm,.card{width:320px;max-width:100%;padding:13px 14px}
+   .box strong{display:block;font-size:13.5px}
+   .box p{margin:3px 0 0;font-weight:500;color:var(--sc-muted,#526078)}
+   .row{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
+   .col .row button{background:var(--sc-button,#edf1f8)}
+   .col .row .primary{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
+   .note{display:flex;align-items:center;gap:8px;max-width:420px;padding:9px 14px}
+   .track{height:6px;margin-top:10px;border-radius:999px;background:var(--track);overflow:hidden}
    .track i{display:block;height:100%;width:0;background:var(--sc-accent,#294cc7);transition:width .6s}
-   .row{display:flex;gap:6px;justify-content:flex-end}
-   .primary{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff);border-color:var(--sc-accent,#294cc7)}
+   @media (max-width:560px){.bar .word{display:none}.col button{padding:6px 8px}.col .seg button{padding:4px 8px}.sep{margin:0}}
    [hidden]{display:none!important}`;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
-  // Recording pill
-  const pill = el('div', 'pill'); pill.setAttribute('role', 'status');
-  const label = el('span', '', 'Recording'), time = el('span', 'time', '0:00');
-  const ask = el('button', 'ask'), hide = el('button', 'quiet', 'Hide'), skip = el('button', 'quiet', 'Discard');
+  const button = (text, title, cls = '') => { const n = el('button', cls, text); n.type = 'button'; if (title) n.title = title; return n; };
   // Built node by node: Meet's pages refuse HTML strings (Trusted Types).
-  const draw = d => {
+  const draw = name => {
    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-   icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); path.setAttribute('d', d); icon.append(path);
+   icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true'); path.setAttribute('d', ICONS[name]); icon.append(path);
    return icon;
   };
-  ask.append(draw('M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.6A8 8 0 1121 12z'), el('span', '', 'Ask')); ask.hidden = true; ask.setAttribute('aria-expanded', 'false');
-  ask.title = 'Ask the AI about this call. It answers from what was said so far.';
-  // Screenshot: the camera, then for a moment whether it was saved.
-  const CAMERA = 'M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1zM15.5 13a3.5 3.5 0 11-7 0 3.5 3.5 0 017 0z', SHOT_TITLE = 'Take a screenshot of the whole call tab. Saved to your Downloads and the transcript.';
-  const shoot = el('button', 'quiet shot'), shotText = el('span'); let shotTimer = 0;
-  const note = el('div', 'note'); note.setAttribute('role', 'alert'); // why a screenshot was not saved
-  const showShot = (text, problem = '') => { shotText.textContent = text; shotText.hidden = !text; note.textContent = problem; note.hidden = !problem; };
-  shoot.setAttribute('aria-label', 'Take a screenshot'); shotText.setAttribute('role', 'status'); shoot.title = SHOT_TITLE; shoot.append(draw(CAMERA), shotText); showShot('');
-  shoot.addEventListener('click', () => { screenshot(); });
-  hide.title = 'Hide this bar and Call Coach, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
-  skip.title = "Stop recording and delete this call's recording";
-  // Freeze and Loop: everyone sees a still of you, or ten seconds of you on repeat, until you go live.
-  const freezer = globalThis.SuperChromeMeetFreeze, instead = el('span', 'frozen', '');
-  const freeze = el('button', 'quiet freeze', 'Freeze'), loop = el('button', 'quiet freeze', 'Loop'), live = el('button', 'quiet freeze', 'Go live');
-  freeze.title = `Everyone sees a still of you until you go live (${freezer?.keys.freeze}). Your microphone is not changed.`;
-  loop.title = `Records 10 seconds of you, then everyone sees them on repeat until you go live (${freezer?.keys.loop}). Your microphone is not changed.`;
+  const coach = () => globalThis.SuperChromeMeetCoach, freezer = globalThis.SuperChromeMeetFreeze;
+  const col = el('div', 'col'), bar = el('div', 'bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Call Coach');
+
+  // The recording
+  const rec = button('', '', 'rec'), time = el('span', 'time', '0:00');
+  rec.append(el('i', 'dot'), time, draw('down')); rec.setAttribute('aria-haspopup', 'true');
+  const menu = el('div', 'box menu'), remove = button('Stop and delete recording', '', 'danger'), record = button('Record from now'), hide = button('Hide everything', 'For example while sharing your screen. The recording continues.');
+  hide.append(el('kbd', '', HIDE_KEYS)); menu.append(remove, record, hide);
+  const confirm = el('div', 'box confirm'), keep = button('Keep recording'), sure = button('Delete', '', 'danger'), sureRow = el('div', 'row'); confirm.setAttribute('role', 'alertdialog'); confirm.setAttribute('aria-label', 'Delete this recording?');
+  sureRow.append(keep, sure);
+  confirm.append(el('strong', '', 'Delete this recording?'), el('p', '', `There will be no transcript, and Ask turns off.${freezer ? ' Freeze and Loop keep working.' : ''}`), sureRow);
+
+  // Ask, and the camera with whether the picture was saved
+  const ask = button('', '', 'ask'), shoot = button('', '', 'shot'), shotText = el('span'); let noteTimer = 0;
+  ask.append(draw('ask'), el('span', 'word', 'Ask'));
+  shoot.append(draw('camera'), shotText); shoot.setAttribute('aria-label', 'Take a screenshot'); shotText.setAttribute('role', 'status'); shotText.hidden = true;
+  const note = el('div', 'box note'); note.setAttribute('role', 'alert'); note.hidden = true;
+
+  // What everyone sees of you
+  const seg = el('span', 'seg'), live = button('Live'), freeze = button('Freeze', `Everyone sees a still of you until you go live (${freezer?.keys.freeze}). Your microphone is not changed.`), loop = button('Loop', `Records 10 seconds of you, then everyone sees them on repeat until you go live (${freezer?.keys.loop}). Your microphone is not changed.`), segSep = el('i', 'sep');
+  seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'What everyone sees of you'); seg.append(live, freeze, loop);
+  const mark = (node, text, on, disabled) => { if (node.textContent !== text) node.textContent = text; if (on) node.dataset.on = on; else delete node.dataset.on; node.setAttribute('aria-pressed', String(!!on)); node.disabled = !!disabled; };
   const showFreeze = () => {
-   const mode = freezer?.mode() || '', left = freezer?.left() || 0, busy = !!mode || !!left;
-   freeze.hidden = loop.hidden = busy || !freezer?.available(); instead.hidden = live.hidden = !busy;
-   instead.textContent = left ? `Loop in ${left}s` : mode === 'loop' ? 'You are on loop' : 'You look frozen';
-   live.textContent = left ? 'Cancel' : 'Go live'; live.setAttribute('aria-pressed', String(!!mode));
+   const mode = freezer?.mode() || '', left = freezer?.left() || 0;
+   seg.hidden = segSep.hidden = !mode && !left && !freezer?.available();
+   mark(live, left ? 'Cancel' : mode ? 'Go live' : 'Live', !mode && !left ? 'live' : '');
+   mark(freeze, mode === 'freeze' ? 'Frozen' : 'Freeze', mode === 'freeze' ? 'away' : '', left || mode === 'loop');
+   mark(loop, left ? `Loop in ${left}s` : mode === 'loop' ? 'On loop' : 'Loop', left ? 'live' : mode === 'loop' ? 'away' : '', mode === 'freeze');
+   bar.toggleAttribute('data-away', !!mode);
   };
-  freeze.addEventListener('click', () => freezer?.toggle('freeze')); loop.addEventListener('click', () => freezer?.toggle('loop')); live.addEventListener('click', () => freezer?.toggle());
+  live.addEventListener('click', () => { if (freezer?.mode() || freezer?.left()) freezer.toggle(); });
+  freeze.addEventListener('click', () => freezer?.toggle('freeze')); loop.addEventListener('click', () => freezer?.toggle('loop'));
   freezer?.onChange(showFreeze); showFreeze();
-  pill.append(el('i', 'dot'), label, time, ask, shoot, instead, live, freeze, loop, hide, skip);
-  // After-call card
-  const card = el('div', 'card'); card.setAttribute('role', 'status');
-  const cardTitle = el('strong'), cardText = el('p'), bar = el('div', 'track'), fill = el('i');
-  bar.append(fill);
-  const view = el('button', 'primary', 'View transcript'), close = el('button', 'quiet', 'Close');
-  const row = el('div', 'row'); row.append(close, view);
-  card.append(cardTitle, cardText, bar, row);
-  pill.hidden = card.hidden = true;
-  shadow.append(style, pill, note, card);
+  bar.append(rec, el('i', 'sep'), ask, shoot, segSep, seg);
+
+  // After-call card, in the same place
+  const card = el('div', 'box card'); card.setAttribute('role', 'status');
+  const cardTitle = el('strong'), cardText = el('p'), track = el('div', 'track'), fill = el('i');
+  track.append(fill);
+  const view = button('View transcript', '', 'primary'), close = button('Close'), row = el('div', 'row');
+  row.append(close, view);
+  card.append(cardTitle, cardText, track, row);
+  bar.hidden = card.hidden = menu.hidden = confirm.hidden = true;
+  col.append(bar, menu, confirm, note, card);
+  shadow.append(style, col);
   (document.body || document.documentElement).append(host);
   globalThis.SuperChromeTheme?.attach(host, shadow);
   // Colors follow what Meet paints at the top of the page, light or dark, whatever the system theme is.
   const retheme = () => globalThis.SuperChromeTheme?.apply(host, globalThis.SuperChromeTheme.at?.(Math.round(innerWidth / 2), 3, host));
   retheme();
-  const hold = () => { skippedCode = meetingCode(); send({ type: 'meetSkip', code: skippedCode }); };
-  skip.addEventListener('click', () => { hold(); finish(true); });
-  const coach = () => globalThis.SuperChromeMeetCoach;
-  ask.addEventListener('click', () => { ask.setAttribute('aria-expanded', String(!!coach()?.toggleAsk())); });
-  hide.addEventListener('click', () => { pill.hidden = true; if (call) call.barHidden = true; coach()?.setHidden(true); });
+  // Call Coach hangs under the bar: it moves down for what is open there.
+  if (globalThis.ResizeObserver) new ResizeObserver(() => coach()?.setPush?.(bar.hidden ? 0 : Math.max(0, col.offsetHeight - bar.offsetHeight))).observe(col);
+
+  const recording = () => !!call && !call.ending;
+  const open = what => { menu.hidden = what !== 'menu'; confirm.hidden = what !== 'confirm'; rec.setAttribute('aria-expanded', String(!!what)); };
+  const say = (text, ms) => { clearTimeout(noteTimer); note.textContent = text; note.hidden = !text; if (text && ms) noteTimer = setTimeout(() => { note.hidden = true; }, ms); };
+  let shotTimer = 0;
+  const showShot = text => { clearTimeout(shotTimer); shotText.textContent = text; shotText.hidden = !text; };
+  function render() {
+   const on = recording();
+   bar.hidden = !(on || idle()) || barHidden;
+   bar.toggleAttribute('data-idle', !on);
+   if (!on) time.textContent = 'Not recording';
+   rec.title = on ? 'Recording this call. Click for options.' : 'This call is not being recorded. Click for options.'; rec.setAttribute('aria-label', on ? 'Recording. Options' : 'Not recording. Options');
+   remove.hidden = !on; record.hidden = on;
+   ask.disabled = shoot.disabled = !on; ask.hidden = on && !coach()?.canAsk?.();
+   ask.title = on ? 'Ask the AI about this call. It answers from what was said so far.' : 'Ask answers from the recording. Record from now to use it.';
+   shoot.title = on ? 'Take a screenshot of the whole call tab. Saved to your Downloads and the transcript.' : 'Screenshots are kept with the recording. Record from now to use them.';
+   ask.setAttribute('aria-expanded', String(on && !!coach()?.askOpen?.()));
+   if (bar.hidden) { open(''); note.hidden = true; }
+   showFreeze();
+  }
+  rec.addEventListener('click', () => open(menu.hidden && confirm.hidden ? 'menu' : ''));
+  remove.addEventListener('click', () => { open('confirm'); keep.focus(); });
+  keep.addEventListener('click', () => open(''));
+  // No answer means SuperChrome was updated during the call and this page is cut off from it: never say a recording was
+  // deleted, or started, when it was not.
+  const cutOff = what => say(`SuperChrome was updated during this call, so it could not ${what}. Reload the ${site.name} tab, then try again.`, 15000);
+  sure.addEventListener('click', async () => {
+   open(''); say(''); showShot('');
+   const code = meetingCode();
+   if (!(await send({ type: 'meetSkip', code }))?.ok) return cutOff('delete the recording');
+   skippedCode = code; finish(true);
+  });
+  record.addEventListener('click', async () => { open(''); time.textContent = 'Starting…'; if (!(await send({ type: 'meetSkip', code: meetingCode(), undo: true }))?.ok) { render(); return cutOff('record'); } skippedCode = ''; tick(); });
+  hide.addEventListener('click', () => setHidden(true));
+  ask.addEventListener('click', () => { open(''); ask.setAttribute('aria-expanded', String(!!coach()?.toggleAsk())); });
+  shoot.addEventListener('click', () => { screenshot(); });
   close.addEventListener('click', () => { card.hidden = true; watchedCallId = ''; });
   view.addEventListener('click', () => { send({ type: 'openCall', callId: card.dataset.callId }); card.hidden = true; watchedCallId = ''; });
+  // A click anywhere else, or Escape, closes the menu and the question.
+  addEventListener('pointerdown', event => { if (event.target !== host) open(''); }, true);
+  addEventListener('keydown', event => { if (event.key === 'Escape' && !(menu.hidden && confirm.hidden)) { event.preventDefault(); event.stopImmediatePropagation(); open(''); } }, true);
   return {
-   recording(resumed) { label.textContent = resumed ? 'Recording again (same transcript)' : 'Recording'; label.title = ''; pill.hidden = !!call?.barHidden; card.hidden = true; },
+   render,
+   recording(resumed) { card.hidden = true; render(); if (resumed && !barHidden) say('Recording again, in the same transcript.', 6000); },
    // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
-   micOnly() { label.textContent = 'Recording only your microphone'; label.title = `SuperChrome can't hear the other people in this call. Reload the ${site.name} tab to fix it.`; pill.hidden = false; if (call) call.barHidden = false; }, // Call Coach stays hidden: what it shows may be private
-   tick(ms) { time.textContent = clock(ms); showFreeze(); ask.hidden = !coach()?.canAsk?.(); ask.setAttribute('aria-expanded', String(!!coach()?.askOpen?.())); },
+   micOnly() { barHidden = false; render(); say(`Recording only your microphone: SuperChrome can’t hear the others. Reload the ${site.name} tab to fix it.`, 30000); }, // Call Coach stays hidden: what it shows may be private
+   tick(ms) { time.textContent = clock(ms); render(); },
    shot(reply) {
-    clearTimeout(shotTimer);
-    showShot(reply.ok ? 'Saved' : 'Not saved', reply.ok ? '' : reply.error || 'Could not take the screenshot. Try again.');
+    showShot(reply.ok ? 'Saved' : 'Not saved');
+    if (!reply.ok) say(reply.error || 'Could not take the screenshot. Try again.', 7000);
     shotTimer = setTimeout(() => showShot(''), reply.ok ? 1800 : 7000);
    },
    theme: retheme,
-   showPill() { if (call) { call.barHidden = false; pill.hidden = false; coach()?.setHidden(false); } },
-   stopped() { pill.hidden = true; clearTimeout(shotTimer); showShot(''); },
-   bar() { return !call || call.ending ? '' : pill.hidden ? 'hidden' : 'shown'; },
+   stopped() { showShot(''); say(''); open(''); render(); },
+   bar() { return !(recording() || idle()) ? '' : barHidden ? 'hidden' : 'shown'; },
    progress(p) {
     card.dataset.callId = p.callId;
     card.hidden = false;
     if (p.status === 'transcribing') {
      cardTitle.textContent = 'Transcribing your call';
      cardText.textContent = p.waiting ? 'Your internet connection dropped. SuperChrome keeps trying.' : p.etaMs > 4000 ? `About ${Math.max(1, Math.round(p.etaMs / 1000 / 10) * 10)} seconds left. You can close this tab; SuperChrome keeps going.` : 'Almost done…';
-     bar.hidden = false; fill.style.width = (p.percent || 5) + '%'; view.hidden = true;
+     track.hidden = false; fill.style.width = (p.percent || 5) + '%'; view.hidden = true;
     } else if (p.status === 'ready') {
      cardTitle.textContent = 'Transcript ready'; cardText.textContent = p.title || `${site.name} call`;
-     bar.hidden = true; view.hidden = false;
+     track.hidden = true; view.hidden = false;
     } else if (p.status === 'error') {
      cardTitle.textContent = 'Transcript needs attention'; cardText.textContent = p.error || 'Part of the call could not be transcribed.';
-     bar.hidden = true; view.hidden = false;
+     track.hidden = true; view.hidden = false;
     }
    }
   };
  }
+ // In a call you chose not to record: the bar stays, without the recording.
+ const idle = () => (!call || call.ending) && enabled && !!skippedCode && meetingCode() === skippedCode && inCall();
+ // Hides the bar and Call Coach, or brings them back: from the bar's menu, the popup and Option/Alt+Shift+H.
+ function setHidden(value) { barHidden = value; ui?.render(); globalThis.SuperChromeMeetCoach?.setHidden(value); }
+ // By key position, since Option changes the letter on a Mac.
+ addEventListener('keydown', event => {
+  if (event.code !== 'KeyH' || !event.altKey || !event.shiftKey || event.metaKey || event.ctrlKey || event.repeat || !ui?.bar()) return;
+  event.preventDefault(); event.stopImmediatePropagation();
+  setHidden(!barHidden);
+ }, true);
 
  // ---- recording ---------------------------------------------------------------------------------
  function recorder(stream, name, onPiece) {
@@ -202,7 +277,7 @@
   } catch { /* no microphone: the others are still recorded */ }
   ui ??= makeUI();
   const id = reply.callId;
-  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false, barHidden: false, warned: false };
+  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false, warned: false };
   watchedCallId = id;
   const onPiece = async (piece, blob) => {
    const mine = piece.track === 'part' && call?.id === id;
@@ -233,7 +308,7 @@
   call.partAt = Date.now();
   call.rotate = setInterval(rotate, PART_MS);
   ui.recording(reply.resumed);
-  globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt, hidden: call.barHidden }); // Call Coach, under the bar
+  globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt, hidden: barHidden }); // Call Coach, under the bar
  }
 
  const othersPresent = site.othersPresent;
@@ -331,9 +406,9 @@
  // ---- background messages: progress after the call, and "show the bar" from the popup --------------
  chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (message?.type === 'meetProgress' && message.callId === watchedCallId && message.status !== 'recording') { ui ??= makeUI(); ui.progress(message); }
-  if (message?.type === 'meetShowBar') { ui?.showPill(); respond({ ok: !!call }); }
+  if (message?.type === 'meetShowBar') { setHidden(false); respond({ ok: !!ui?.bar() }); }
   if (message?.type === 'meetTakeShot') { screenshot().then(respond); return true; } // from the popup
-  if (message?.type === 'meetStatus') respond({ recording: !!call && !call.ending, hidden: !!call?.barHidden, elapsedMs: call ? Date.now() - call.startedAt : 0 });
+  if (message?.type === 'meetStatus') respond({ recording: !!call && !call.ending, hidden: ui?.bar() === 'hidden', elapsedMs: call ? Date.now() - call.startedAt : 0 });
  });
 
  // ---- watch the page ----------------------------------------------------------------------------
@@ -343,6 +418,7 @@
   busy = true;
   try {
    if (call?.ending) return;
+   if (!inCall()) barHidden = false; // the next call starts with the bar on show
    if (call) {
     call.micGain.gain.value = micMuted() ? 0 : 1; // never record you while you are muted in Meet
     if (call.ctx.state === 'suspended') call.ctx.resume().catch(() => {});
@@ -350,6 +426,8 @@
     attachRemoteAudio();
     if (!inCall() || meetingCode() !== call.code || !enabled) await finish();
    } else if (enabled && inCall() && meetingCode() !== skippedCode && MIME) await start();
+   if (idle()) ui ??= makeUI();
+   if (!call && ui) { ui.theme(); ui.render(); }
   } finally { busy = false; }
  }
  chrome.storage.local.get({ meetRecord: false }).then(s => { enabled = s.meetRecord === true; });

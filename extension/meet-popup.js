@@ -33,16 +33,18 @@
  // What is happening right now: a call being recorded or transcribed.
  async function showNow(calls) {
   const live = calls.find(c => c.status === 'recording') || calls.find(c => c.status === 'transcribing');
-  now.hidden = !live;
-  if (!live) return;
-  now.dataset.phase = live.status;
-  nowTitle.textContent = live.label || live.title || 'Google Meet call';
-  if (live.status === 'recording') {
+  let bar = null;
+  try { if (activeTab?.id != null && /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.us)\//.test(activeTab.url || '')) bar = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetStatus' }); } catch { /* not the call's tab */ }
+  // A call you chose not to record can have its bar hidden too.
+  const idle = !!bar?.hidden && !bar.recording;
+  now.hidden = !live && !idle;
+  if (now.hidden) return;
+  now.dataset.phase = idle ? 'idle' : live.status;
+  nowTitle.textContent = (!idle && (live.label || live.title)) || 'This call';
+  if (idle || live.status === 'recording') {
    nowTrack.hidden = true;
-   nowMeta.textContent = 'Recording · ' + clock(Date.now() - live.startedAt);
-   let bar = null;
-   try { if (activeTab?.id != null && /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.us)\//.test(activeTab.url || '')) bar = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetStatus' }); } catch { /* not the Meet tab */ }
-   showBar.hidden = !(bar?.recording && bar.hidden);
+   nowMeta.textContent = idle ? 'Not recording · the bar is hidden' : 'Recording · ' + clock(Date.now() - live.startedAt);
+   showBar.hidden = !bar?.hidden;
   } else {
    showBar.hidden = true; nowTrack.hidden = false;
    nowMeta.textContent = `Transcribing · ${live.live?.percent ?? 0}%`;

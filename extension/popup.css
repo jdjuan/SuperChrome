@@ -132,6 +132,7 @@ textarea.field{padding:9px 11px;line-height:1.5;resize:vertical}
 .meet-now{display:flex;align-items:center;gap:11px;padding:12px;margin-bottom:4px;border-radius:12px;background:var(--dangerwash)}
 .meet-dot{width:10px;height:10px;border-radius:50%;background:var(--danger);flex:none;animation:pulse 1.6s infinite}
 .meet-now[data-phase=transcribing]{background:var(--wash)}
+.meet-now[data-phase=idle] .meet-dot{background:var(--subtle);animation:none}
 .meet-now[data-phase=transcribing] .meet-dot{background:var(--accent);animation:none}
 @keyframes pulse{0%{box-shadow:0 0 0 0 #b62e4573}70%{box-shadow:0 0 0 8px #b62e4500}100%{box-shadow:0 0 0 0 #b62e4500}}
 .meet-now-text{flex:1;min-width:0}

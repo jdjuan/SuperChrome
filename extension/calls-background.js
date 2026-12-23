@@ -481,13 +481,14 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    announce(call);
    return { ok: true, callId: call.id, seg: 0, session: 0, offsetMs: 0 };
   },
-  // "Discard" holds for that meeting for a while, even after a reload.
+  // Deleting the recording holds for that meeting for a while, even after a reload, until you choose "Record from now".
   async meetSkip(message) {
    const code = String(message.code || '');
    if (!code) return { ok: false };
    const { meetSkipped = {} } = await chrome.storage.local.get({ meetSkipped: {} });
    for (const [key, at] of Object.entries(meetSkipped)) if (Date.now() - at > SKIP_MS) delete meetSkipped[key];
-   await chrome.storage.local.set({ meetSkipped: { ...meetSkipped, [code]: Date.now() } });
+   if (message.undo) delete meetSkipped[code]; else meetSkipped[code] = Date.now();
+   await chrome.storage.local.set({ meetSkipped });
    return { ok: true };
   },
   async meetPiece(message) { await piece(message); return { ok: true }; },
