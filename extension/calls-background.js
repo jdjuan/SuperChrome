@@ -63,6 +63,23 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   throw e;
  }
 
+ // The final transcript survives a dropped connection: it is tried again for about 12 minutes before the call needs
+ // attention. Stops early (null) when the call is discarded or continues because you rejoined.
+ const RETRY_WAITS_MS = [5, 15, 30, 60, 120, 180, 300].map(s => s * 1000);
+ async function transcribeFinal(callId, blob, key, language) {
+  for (let attempt = 0; ; attempt++) {
+   try { return await transcribe(blob, key, language); } catch (error) {
+    if (error.code !== 'network' || attempt >= RETRY_WAITS_MS.length) throw error;
+   }
+   await updateCall(callId, c => (c.status === 'transcribing' ? { progress: { ...(c.progress || {}), waiting: true } } : {}));
+   for (let left = RETRY_WAITS_MS[attempt]; left > 0; left -= 2000) {
+    await new Promise(resolve => setTimeout(resolve, Math.min(left, 2000)));
+    if ((await S.get('calls', callId))?.status !== 'transcribing') return null;
+   }
+   await updateCall(callId, c => (c.status === 'transcribing' ? { progress: { ...(c.progress || {}), waiting: false, finalStartedAt: Date.now() } } : {}));
+  }
+ }
+
  // ---- progress: the toolbar badge, the Meet tab and the popup all show the same state ----------------
  function progressOf(call) {
   if (call.status === 'recording') return { phase: 'recording' };
@@ -71,7 +88,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const elapsed = Date.now() - (p.finalStartedAt || Date.now()), eta = p.etaMs || 30000;
    // Parts are quick; the final diarized pass is most of the wait, so the bar follows its expected time.
    const percent = p.finalStartedAt ? Math.min(95, Math.round(20 + 75 * elapsed / eta)) : Math.min(20, Math.round(20 * (p.partsDone || 0) / Math.max(1, p.partsTotal || 1)));
-   return { phase: 'transcribing', percent, etaMs: p.finalStartedAt ? Math.max(0, eta - elapsed) : eta };
+   return { phase: 'transcribing', percent, waiting: !!p.waiting, etaMs: p.finalStartedAt ? Math.max(0, eta - elapsed) : eta };
   }
   return { phase: call.status, percent: 100 };
  }
@@ -158,7 +175,8 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     for (const session of sessions) {
      if ((session.voicedMs || 0) < MIN_VOICE_MS) continue;
      try {
-      const result = await transcribe(await S.audio(callId, 'full', session.seg), key, meetLanguage);
+      const result = await transcribeFinal(callId, await S.audio(callId, 'full', session.seg), key, meetLanguage);
+      if (!result) return;
       finalLines.push(...T.linesFrom(result, session.startMs, `s${session.seg}:`));
      } catch (error) { finalError = error.message; finalLines = []; break; }
     }

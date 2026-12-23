@@ -131,7 +131,7 @@
    if (call.status === 'recording') state.append(el('strong', { textContent: 'Recording now' }), el('p', { textContent: 'Every minute the text below grows. The final transcript, with each speaker told apart, is made when the call ends.' }));
    if (call.status === 'transcribing') {
     const fill = el('i'); fill.style.width = (call.live?.percent ?? 0) + '%';
-    state.append(el('strong', { textContent: `Transcribing · ${call.live?.percent ?? 0}%` }), el('div', { className: 'track' }, fill), el('p', { textContent: call.live?.etaMs > 4000 ? `About ${Math.max(1, Math.round(call.live.etaMs / 10000) * 10)} seconds left.` : 'Almost done…' }));
+    state.append(el('strong', { textContent: `Transcribing · ${call.live?.percent ?? 0}%` }), el('div', { className: 'track' }, fill), el('p', { textContent: call.live?.waiting ? 'Your internet connection dropped. SuperChrome keeps trying.' : call.live?.etaMs > 4000 ? `About ${Math.max(1, Math.round(call.live.etaMs / 10000) * 10)} seconds left.` : 'Almost done…' }));
    }
    if (call.status === 'error') state.append(el('strong', { textContent: 'Needs attention' }), el('p', { textContent: (call.error || 'Part of the call could not be transcribed.') + (turns.length ? ' Below is what was transcribed during the call.' : '') }));
    detail.append(state);

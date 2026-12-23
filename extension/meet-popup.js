@@ -53,24 +53,26 @@
   try { await chrome.tabs.sendMessage(activeTab.id, { type: 'meetShowBar' }); showBar.hidden = true; } catch { say('Open the Meet or Zoom tab first.'); }
  });
 
- // Loop my video: works in the Google Meet call of this tab, recorded or not (meet-freeze.js).
- const freeze = $('meet-freeze'), freezeText = $('meet-freeze-text'), KEYS = /Mac/.test(navigator.platform) ? '⌥⇧F' : 'Alt+Shift+F';
+ // Freeze or loop my video: works in the Google Meet call of this tab, recorded or not (meet-freeze.js).
+ const freeze = $('meet-freeze'), loop = $('meet-loop'), live = $('meet-live'), freezeText = $('meet-freeze-text'), PRESS = /Mac/.test(navigator.platform) ? '⌥⇧' : 'Alt+Shift+';
+ freeze.title = `Shortcut in Meet: ${PRESS}F`; loop.title = `Shortcut in Meet: ${PRESS}L`;
  let freezeTimer = 0;
- async function showFreeze(toggle = false) {
+ async function showFreeze(toggle = '') {
   let reply = null;
   const onMeet = activeTab?.id != null && /^https:\/\/meet\.google\.com\//.test(activeTab.url || '');
   try { if (onMeet) reply = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetFreeze', toggle }); } catch { /* the tab was open before SuperChrome was updated */ }
   clearTimeout(freezeTimer);
   if (reply?.left) freezeTimer = setTimeout(showFreeze, 500);
-  freeze.disabled = !reply?.available && !reply?.frozen && !reply?.left;
-  freeze.textContent = reply?.frozen ? 'Go live' : reply?.left ? 'Cancel' : 'Loop me';
-  freeze.setAttribute('aria-pressed', String(!!reply?.frozen));
-  freezeText.textContent = reply?.frozen ? 'Everyone in the call sees your loop.'
-   : reply?.left ? `Recording you: ${reply.left}s left. You are still live.`
+  const busy = !!reply?.mode || !!reply?.left;
+  freeze.hidden = loop.hidden = busy; live.hidden = !busy;
+  freeze.disabled = loop.disabled = !reply?.available;
+  live.textContent = reply?.left ? 'Cancel' : 'Go live';
+  freezeText.textContent = reply?.left ? `Recording you: ${reply.left}s left. You are still live.`
+   : reply?.mode === 'loop' ? 'Everyone in the call sees your loop.' : reply?.mode === 'freeze' ? 'You look frozen to everyone in the call.'
    : onMeet && (!reply || (reply.inCall && !reply.available)) ? 'Reload the Meet tab once to use this.'
-   : `Records 10 seconds of you in a Google Meet call, then everyone sees them on repeat until you go live. Your microphone is not changed. Shortcut: ${KEYS}.`;
+   : `In a Google Meet call, Freeze shows everyone a still of you (${PRESS}F). Loop records 10 seconds of you and repeats them (${PRESS}L). Your microphone is not changed.`;
  }
- freeze.addEventListener('click', async () => { await showFreeze(true); setTimeout(showFreeze, 300); });
+ for (const [button, what] of [[freeze, 'freeze'], [loop, 'loop'], [live, 'live']]) button.addEventListener('click', async () => { await showFreeze(what); setTimeout(showFreeze, 300); });
 
  const PILL = { recording: ['Recording', 'rec'], transcribing: ['Transcribing', ''], error: ['Needs attention', 'error'] };
  function showCalls(calls) {

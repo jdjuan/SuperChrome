@@ -1,13 +1,13 @@
 (() => {
  if (window.__superChromeMeetFreeze) return;
  window.__superChromeMeetFreeze = true;
- // Runs inside the Meet page. "Loop my video" records ten seconds of the camera video you send, while you are still
+ // Runs inside the Meet page. "Freeze" sends a still of your current picture instead of the camera. "Loop" records ten seconds of the camera video you send, while you are still
  // live, then sends that recording over and over in its place, to everyone else and in your own tile. It plays
  // backwards first and then forwards, so neither the start nor the repeats jump. Going live puts the camera back. The
  // call never reconnects, the camera stays on, and nothing touches your video until you ask. The recording stays in
  // this tab's memory and is gone when you go live. Shared screens and all audio are left alone.
- // meet-freeze.js asks with a "superchrome-freeze" event ("on" or "off"); the answer is data-superchrome-freeze on
- // <html>: "off", "rec:7" (seconds left), "on", or "error:camera" (no camera video), "error:changed", "error:failed".
+ // meet-freeze.js asks with a "superchrome-freeze" event ("freeze", "loop" or "off"); the answer is data-superchrome-freeze on
+ // <html>: "off", "wait", "rec:7" (seconds left), "freeze", "loop", or "error:camera" (no camera video), "error:changed", "error:failed".
  const PC = window.RTCPeerConnection, Sender = window.RTCRtpSender;
  if (typeof PC !== 'function' || typeof Sender !== 'function') return;
  const RECORD_MS = 10000, STALL_MS = 3000, TICK_MS = 200, CODEC = 'vp8';
@@ -110,9 +110,9 @@
   return replaceTrack.apply(this, arguments);
  };
 
- // Ten seconds of the frames being sent, with Meet's background effects in them. Every frame is compressed on its own
+ // Ten seconds of the frames being sent (just the current one for a freeze), with Meet's background effects in them. Every frame is compressed on its own
  // (a few dozen MB in all), so they can be shown in any order.
- async function record(live, mine) {
+ async function record(live, mine, ms) {
   const chunks = [], reader = new MediaStreamTrackProcessor({ track: live, maxBufferSize: 5 }).readable.getReader();
   let failed = null, encoder = null, size = null, start = 0, stall = 0;
   const alive = () => { clearTimeout(stall); stall = setTimeout(() => reader.cancel().catch(() => {}), STALL_MS); };
@@ -131,9 +131,10 @@
     }
     if (encoder.encodeQueueSize < 30) encoder.encode(frame, { keyFrame: true });
     frame.close();
-    const left = RECORD_MS - (now - start);
+    const left = ms - (now - start);
     if (left <= 0) {
      await encoder.flush();
+     if (!ms) return chunks.length ? { chunks, size, step: 1000 / 30 } : null;
      return chunks.length > 1 ? { chunks, size, step: (now - start) / (chunks.length - 1) } : null;
     }
     say(`rec:${Math.ceil(left / 1000)}`);
@@ -151,7 +152,7 @@
   const track = new MediaStreamTrackGenerator({ kind: 'video' }), writer = track.writable.getWriter();
   track.contentHint = live.contentHint;
   const last = chunks.length - 1;
-  let n = 0, base = performance.now(), decoder = null, errors = 0, stopped = false, pacer = null, reader = null, started;
+  let n = 0, base = performance.now(), decoder = null, errors = 0, stopped = false, pacer = null, reader = null, stamp = 0, lastStamp = 0, started;
   const ready = new Promise(resolve => { started = resolve; });
   const decode = chunk => {
    if (!decoder || decoder.state === 'closed') { // also when Chrome takes back a decoder that sat idle
@@ -159,7 +160,10 @@
      output: frame => {
       errors = 0;
       if (!stopped && writer.desiredSize > 0) {
-       const copy = new VideoFrame(frame, { timestamp: Math.round(performance.now() * 1000) });
+       // Stamped like the camera frame it replaces: with stamps from another
+       // clock Chrome drops the frames and the others see a frozen picture, for up to a minute.
+       lastStamp = stamp === lastStamp ? stamp + 1 : stamp;
+       const copy = new VideoFrame(frame, { timestamp: lastStamp });
        writer.write(copy).then(() => started(true), () => copy.close());
       }
       frame.close();
@@ -174,7 +178,7 @@
    const behind = (performance.now() - base) / step - n;
    if (behind < -4) return; // this camera is faster than the recording
    if (behind > 30) base = performance.now() - n * step; // the camera was off for a while: go on from here
-   const at = n % (2 * last);
+   const at = last && n % (2 * last);
    decode(chunks[at <= last ? last - at : at - last]);
    n += behind > 4 && behind <= 30 ? 2 : 1;
   };
@@ -187,8 +191,9 @@
     while (!stopped && reader === mine) {
      const { value, done } = await mine.read();
      if (done) break;
+     const at = value.timestamp;
      value.close();
-     if (!stopped && reader === mine) next();
+     if (!stopped && reader === mine) { stamp = at; next(); }
     }
    } catch { /* the camera went away */ }
    if (reader === mine) pacer = reader = null;
@@ -210,15 +215,15 @@
   } };
  }
 
- async function loop() {
-  if (still) return say('on');
+ async function start(mode) {
+  if (still) return;
   const mine = ++turn;
   let made = null;
   try {
    const live = senders().map(sent).find(track => isCamera(track) && track.enabled && track.readyState === 'live');
    if (!live) return say('error:camera');
-   say(`rec:${RECORD_MS / 1000}`);
-   const recording = await record(live, mine);
+   say(mode === 'loop' ? `rec:${RECORD_MS / 1000}` : 'wait');
+   const recording = await record(live, mine, mode === 'loop' ? RECORD_MS : 0);
    if (mine !== turn) return;
    if (!recording) return say('error:changed');
    made = makeLoop(recording, live);
@@ -231,7 +236,7 @@
    if (mine !== turn) return;
    coverMine();
    if (!held.size) throw new Error('nothing to replace');
-   say('on');
+   say(mode);
   } catch {
    made?.stop();
    if (mine !== turn) return;
@@ -248,6 +253,6 @@
   old?.stop();
   say('off');
  }
- document.addEventListener('superchrome-freeze', event => { if (event.detail === 'on') loop(); else thaw(); });
+ document.addEventListener('superchrome-freeze', event => { if (event.detail === 'off') thaw(); else start(event.detail); });
  say('off');
 })();

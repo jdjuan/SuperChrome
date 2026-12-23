@@ -190,6 +190,23 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  await ask({ type: 'callRetry', callId: 'call-2' }, {});
  await settle(60);
  assert.equal(db.calls.get('call-2').status, 'ready'); assert.equal(db.calls.get('call-2').turns.length, 2);
+ // A dropped connection: the final transcript is tried again by itself, without a "needs attention" notice.
+ {
+  const realTimeout = context.setTimeout, noticesBefore = notices.length; let drops = 3;
+  context.setTimeout = f => setTimeout(f, 0);
+  answer = () => { if (drops-- > 0) throw new TypeError('Failed to fetch'); return said(['speaker_0', 0, 'Back online.']); };
+  await ask({ type: 'callRetry', callId: 'call-2' }, {});
+  await settle(200);
+  assert.equal(db.calls.get('call-2').status, 'ready'); assert.deepEqual(plain(db.calls.get('call-2').turns.map(t => t.text)), ['Back online.']);
+  assert.equal(notices.length, noticesBefore + 1); assert.equal(notices.at(-1).title, 'Transcript ready');
+  assert.ok(runtimeMessages.some(m => m.waiting), 'says it is waiting for the connection');
+  // Offline for good: it gives up after a while and says why.
+  const sent = requests.length; answer = () => { throw new TypeError('Failed to fetch'); };
+  await ask({ type: 'callRetry', callId: 'call-2' }, {});
+  await settle(1500);
+  assert.equal(requests.length - sent, 8); assert.equal(db.calls.get('call-2').status, 'error'); assert.match(db.calls.get('call-2').error, /internet connection/);
+  context.setTimeout = realTimeout;
+ }
  // Discarding removes everything; no key or recording off means nothing starts.
  await ask({ type: 'meetDiscard', callId: 'call-2' });
  assert.equal(db.calls.has('call-2'), false); assert.equal([...db.pieces.values()].some(p => p.callId === 'call-2'), false);
@@ -685,9 +702,9 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    assert.equal(r.querySelector('.cue').hidden, true, 'one talk nudge per 10 minutes');
    coach.stop();
   }
-  // The recording bar: Recording, the time, Ask, Freeze, Hide and Discard. No Stop: the recording ends with the call.
+  // The recording bar: Recording, the time, Ask, Freeze, Loop, Hide and Discard. No Stop: the recording ends with the call.
   const recorder = read('meet-recorder.js');
-  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, frozen, freeze, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
+  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, instead, live, freeze, loop, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
   assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
   assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
   assert.match(recorder, /SHOT_FIRST_MS = 2 \* 60 \* 1000, SHOT_EVERY_MS = 15 \* 60 \* 1000, SHOT_MAX = 5/, 'a few screenshots per call');

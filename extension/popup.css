@@ -141,12 +141,13 @@ textarea.field{padding:9px 11px;line-height:1.5;resize:vertical}
 .meet-track{height:5px;margin-top:6px;border-radius:9px;background:var(--surface);overflow:hidden}
 .meet-track i{display:block;height:100%;width:0;background:var(--accent);transition:width .6s}
 #meet-show-bar{min-height:28px;padding:0 10px;font-size:11.5px}
-.meet-freeze{display:flex;align-items:center;gap:12px;padding:12px;margin-top:8px}
-.meet-freeze>div{flex:1;min-width:0}
+.meet-freeze{padding:12px;margin-top:8px}
 .meet-freeze strong{font-size:12.5px}
 .meet-freeze p{margin:2px 0 0;font-size:11.5px;line-height:1.4;color:var(--muted)}
-.meet-freeze button{flex:none}
-.meet-freeze button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.meet-freeze>div{display:flex;gap:8px;margin-top:10px}
+.meet-freeze button{flex:1}
+.meet-freeze button[hidden]{display:none}
+.meet-freeze button.live{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .meet-transcripts .sec-h{margin-top:12px}
 #meet-calls{list-style:none;margin:0;padding:0;overflow:hidden}
 #meet-calls button{display:flex;align-items:center;gap:10px;width:100%;min-height:0;padding:10px 12px;border:0;border-top:1px solid var(--line2);border-radius:0;background:transparent;text-align:left}

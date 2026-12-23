@@ -36,7 +36,7 @@
 
  // ---- on-page UI: one small bar at the top while recording, one card after the call ------------------
  // The bar: Recording, the time, Ask (Call Coach: ask the AI about the call; suggested questions show under the bar),
- // Loop me (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
+ // Freeze and Loop (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
  function makeUI() {
   const host = document.createElement('superchrome-meet-recorder');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483647;';
@@ -76,13 +76,20 @@
   ask.title = 'Ask the AI about this call. It answers from what was said so far.';
   hide.title = 'Hide this bar and Call Coach, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
   skip.title = "Stop recording and delete this call's recording";
-  // Loop me: records ten seconds of you, then everyone sees them on repeat until you go live.
-  const freeze = el('button', 'quiet freeze', 'Loop me'), frozen = el('span', 'frozen', ''), freezer = globalThis.SuperChromeMeetFreeze;
-  freeze.title = `Records 10 seconds of you, then everyone sees them on repeat until you go live (${freezer?.keys}). Your microphone is not changed.`;
-  const showFreeze = () => { const on = !!freezer?.frozen(), left = freezer?.left() || 0; freeze.hidden = !on && !left && !freezer?.available(); frozen.hidden = !on && !left; frozen.textContent = left ? `Loop in ${left}s` : 'You are on loop'; freeze.textContent = on ? 'Go live' : left ? 'Cancel' : 'Loop me'; freeze.setAttribute('aria-pressed', String(on)); };
-  freeze.addEventListener('click', () => freezer?.toggle());
+  // Freeze and Loop: everyone sees a still of you, or ten seconds of you on repeat, until you go live.
+  const freezer = globalThis.SuperChromeMeetFreeze, instead = el('span', 'frozen', '');
+  const freeze = el('button', 'quiet freeze', 'Freeze'), loop = el('button', 'quiet freeze', 'Loop'), live = el('button', 'quiet freeze', 'Go live');
+  freeze.title = `Everyone sees a still of you until you go live (${freezer?.keys.freeze}). Your microphone is not changed.`;
+  loop.title = `Records 10 seconds of you, then everyone sees them on repeat until you go live (${freezer?.keys.loop}). Your microphone is not changed.`;
+  const showFreeze = () => {
+   const mode = freezer?.mode() || '', left = freezer?.left() || 0, busy = !!mode || !!left;
+   freeze.hidden = loop.hidden = busy || !freezer?.available(); instead.hidden = live.hidden = !busy;
+   instead.textContent = left ? `Loop in ${left}s` : mode === 'loop' ? 'You are on loop' : 'You look frozen';
+   live.textContent = left ? 'Cancel' : 'Go live'; live.setAttribute('aria-pressed', String(!!mode));
+  };
+  freeze.addEventListener('click', () => freezer?.toggle('freeze')); loop.addEventListener('click', () => freezer?.toggle('loop')); live.addEventListener('click', () => freezer?.toggle());
   freezer?.onChange(showFreeze); showFreeze();
-  pill.append(el('i', 'dot'), label, time, ask, frozen, freeze, hide, skip);
+  pill.append(el('i', 'dot'), label, time, ask, instead, live, freeze, loop, hide, skip);
   // After-call card
   const card = el('div', 'card'); card.setAttribute('role', 'status');
   const cardTitle = el('strong'), cardText = el('p'), bar = el('div', 'track'), fill = el('i');
@@ -118,7 +125,7 @@
     card.hidden = false;
     if (p.status === 'transcribing') {
      cardTitle.textContent = 'Transcribing your call';
-     cardText.textContent = p.etaMs > 4000 ? `About ${Math.max(1, Math.round(p.etaMs / 1000 / 10) * 10)} seconds left. You can close this tab; SuperChrome keeps going.` : 'Almost done…';
+     cardText.textContent = p.waiting ? 'Your internet connection dropped. SuperChrome keeps trying.' : p.etaMs > 4000 ? `About ${Math.max(1, Math.round(p.etaMs / 1000 / 10) * 10)} seconds left. You can close this tab; SuperChrome keeps going.` : 'Almost done…';
      bar.hidden = false; fill.style.width = (p.percent || 5) + '%'; view.hidden = true;
     } else if (p.status === 'ready') {
      cardTitle.textContent = 'Transcript ready'; cardText.textContent = p.title || `${site.name} call`;
