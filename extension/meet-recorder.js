@@ -36,7 +36,7 @@
 
  // ---- on-page UI: one small bar at the top while recording, one card after the call ------------------
  // The bar: Recording, the time, Ask (Call Coach: ask the AI about the call; suggested questions show under the bar),
- // Hide and Discard. There is no Stop: the recording ends with the call.
+ // Freeze (Google Meet: meet-freeze.js), Hide and Discard. There is no Stop: the recording ends with the call.
  function makeUI() {
   const host = document.createElement('superchrome-meet-recorder');
   host.style.cssText = 'position:fixed;inset:0 auto auto 0;width:0;height:0;z-index:2147483647;';
@@ -49,6 +49,8 @@
    .ask{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--sc-accent,#294cc7);background:transparent;color:var(--sc-accent,#294cc7)}
    .ask:hover,.ask[aria-expanded=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
    .ask svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+   .freeze[aria-pressed=true]{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff);border-color:var(--sc-accent,#294cc7)}
+   .frozen{margin:0 6px;color:var(--sc-accent,#294cc7)}
    .card{right:16px;bottom:96px;flex-direction:column;align-items:stretch;gap:8px;width:280px;padding:14px;border-radius:14px;color:var(--sc-text,#182238);background:var(--sc-surface,#fff)}
    .dot{width:9px;height:9px;border-radius:50%;background:#d93025;flex:none}
    @media (prefers-reduced-motion:no-preference){.dot{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
@@ -74,7 +76,13 @@
   ask.title = 'Ask the AI about this call. It answers from what was said so far.';
   hide.title = 'Hide this bar and Call Coach, for example while sharing your screen. Recording continues. Show it again from the SuperChrome icon.';
   skip.title = "Stop recording and delete this call's recording";
-  pill.append(el('i', 'dot'), label, time, ask, hide, skip);
+  // Freeze: everyone else sees a still of you until you press it again.
+  const freeze = el('button', 'quiet freeze', 'Freeze'), frozen = el('span', 'frozen', 'You look frozen'), freezer = globalThis.SuperChromeMeetFreeze;
+  freeze.title = `Freeze your video: everyone sees a still of you until you unfreeze (${freezer?.keys}). Your microphone is not changed.`;
+  const showFreeze = () => { const on = !!freezer?.frozen(); freeze.hidden = !on && !freezer?.available(); frozen.hidden = !on; freeze.textContent = on ? 'Unfreeze' : 'Freeze'; freeze.setAttribute('aria-pressed', String(on)); };
+  freeze.addEventListener('click', () => freezer?.toggle());
+  freezer?.onChange(showFreeze); showFreeze();
+  pill.append(el('i', 'dot'), label, time, ask, frozen, freeze, hide, skip);
   // After-call card
   const card = el('div', 'card'); card.setAttribute('role', 'status');
   const cardTitle = el('strong'), cardText = el('p'), bar = el('div', 'track'), fill = el('i');
@@ -100,10 +108,11 @@
    recording(resumed) { label.textContent = resumed ? 'Recording again (same transcript)' : 'Recording'; label.title = ''; pill.hidden = !!call?.barHidden; card.hidden = true; },
    // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
    micOnly() { label.textContent = 'Recording only your microphone'; label.title = `SuperChrome can't hear the other people in this call. Reload the ${site.name} tab to fix it.`; pill.hidden = false; if (call) call.barHidden = false; }, // Call Coach stays hidden: what it shows may be private
-   tick(ms) { time.textContent = clock(ms); ask.hidden = !coach()?.canAsk?.(); ask.setAttribute('aria-expanded', String(!!coach()?.askOpen?.())); },
+   tick(ms) { time.textContent = clock(ms); showFreeze(); ask.hidden = !coach()?.canAsk?.(); ask.setAttribute('aria-expanded', String(!!coach()?.askOpen?.())); },
    theme: retheme,
    showPill() { if (call) { call.barHidden = false; pill.hidden = false; coach()?.setHidden(false); } },
    stopped() { pill.hidden = true; },
+   bar() { return !call || call.ending ? '' : pill.hidden ? 'hidden' : 'shown'; },
    progress(p) {
     card.dataset.callId = p.callId;
     card.hidden = false;
@@ -298,7 +307,7 @@
   })().finally(() => { current.flushing = null; });
   return current.flushing;
  }
- globalThis.SuperChromeMeetRecorder = { flush };
+ globalThis.SuperChromeMeetRecorder = { flush, bar: () => ui?.bar() || '' };
 
  async function finish(discard = false) {
   const current = call;

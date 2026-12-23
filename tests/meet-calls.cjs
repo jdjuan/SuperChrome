@@ -685,13 +685,13 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    assert.equal(r.querySelector('.cue').hidden, true, 'one talk nudge per 10 minutes');
    coach.stop();
   }
-  // The recording bar: Recording, the time, Ask, Hide and Discard. No Stop: the recording ends with the call.
+  // The recording bar: Recording, the time, Ask, Freeze, Hide and Discard. No Stop: the recording ends with the call.
   const recorder = read('meet-recorder.js');
-  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
+  assert.match(recorder, /pill\.append\(el\('i', 'dot'\), label, time, ask, frozen, freeze, hide, skip\)/); assert.match(recorder, /el\('button', 'quiet', 'Discard'\)/); assert.doesNotMatch(recorder, /'Stop'/);
   assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: call\.barHidden \}\)/);
   assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
   assert.match(recorder, /SHOT_FIRST_MS = 2 \* 60 \* 1000, SHOT_EVERY_MS = 15 \* 60 \* 1000, SHOT_MAX = 5/, 'a few screenshots per call');
-  assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush \}/); assert.match(recorder, /current.flushing \?\?= /, 'questions asked together share one flush'); assert.match(recorder, /await current.rotating\?.catch/, 'a part ending at the end of the call is sent before the end');
+  assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush, bar: /); assert.match(recorder, /current.flushing \?\?= /, 'questions asked together share one flush'); assert.match(recorder, /await current.rotating\?.catch/, 'a part ending at the end of the call is sent before the end');
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.
   const css = read('meet-coach.js'), theme = read('theme.js');
   const lum = hex => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };

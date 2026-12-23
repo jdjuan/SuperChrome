@@ -53,6 +53,21 @@
   try { await chrome.tabs.sendMessage(activeTab.id, { type: 'meetShowBar' }); showBar.hidden = true; } catch { say('Open the Meet or Zoom tab first.'); }
  });
 
+ // Freeze my video: works in the Google Meet call of this tab, recorded or not (meet-freeze.js).
+ const freeze = $('meet-freeze'), freezeText = $('meet-freeze-text'), KEYS = /Mac/.test(navigator.platform) ? '⌥⇧F' : 'Alt+Shift+F';
+ async function showFreeze(toggle = false) {
+  let reply = null;
+  const onMeet = activeTab?.id != null && /^https:\/\/meet\.google\.com\//.test(activeTab.url || '');
+  try { if (onMeet) reply = await chrome.tabs.sendMessage(activeTab.id, { type: 'meetFreeze', toggle }); } catch { /* the tab was open before SuperChrome was updated */ }
+  freeze.disabled = !reply?.available && !reply?.frozen;
+  freeze.textContent = reply?.frozen ? 'Unfreeze' : 'Freeze';
+  freeze.setAttribute('aria-pressed', String(!!reply?.frozen));
+  freezeText.textContent = reply?.frozen ? 'You look frozen to everyone in the call.'
+   : onMeet && (!reply || (reply.inCall && !reply.available)) ? 'Reload the Meet tab once to use this.'
+   : `In a Google Meet call, everyone sees a still of you until you unfreeze. Your microphone is not changed. Shortcut: ${KEYS}.`;
+ }
+ freeze.addEventListener('click', async () => { await showFreeze(true); setTimeout(showFreeze, 300); });
+
  const PILL = { recording: ['Recording', 'rec'], transcribing: ['Transcribing', ''], error: ['Needs attention', 'error'] };
  function showCalls(calls) {
   list.textContent = '';
@@ -78,6 +93,7 @@
   for (const c of calls) if (shownCalls.has(c.id)) c.seen = false;
   showCalls(calls);
   await showNow(calls);
+  await showFreeze();
   // Opening the popup counts as seeing new transcripts and problems: the "New" tag shows this time, then clears.
   if (!markedSeen && calls.some(c => (c.status === 'ready' || c.status === 'error') && !c.seen)) { markedSeen = true; chrome.runtime.sendMessage({ type: 'callsSeen' }).catch?.(() => {}); }
  }
