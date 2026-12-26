@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.56.0",
+  "version": "3.56.1",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet and Zoom call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -19,7 +19,7 @@
     "https://cdn.syndication.twimg.com/*"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "service-worker.js"
   },
   "action": {
     "default_popup": "popup.html",
