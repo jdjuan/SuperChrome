@@ -2,11 +2,13 @@
  if(globalThis.superChromeLinkedInNotifications||!['linkedin.com','www.linkedin.com'].includes(location.hostname))return;
  globalThis.superChromeLinkedInNotifications=true;
  const attr='data-superchrome-linkedin-suggestion';
- let enabled=true,games=true,style,summary,scheduled=false;
+ // showing: you pressed Show. It lasts until you leave the page; the switches in the popup turn the filters off for good.
+ let enabled=true,games=true,showing=false,style,summary,scheduled=false;
  function update(){
   scheduled=false;if(!document.documentElement)return;
   const onPage=/^\/notifications\/?$/.test(location.pathname),active=onPage&&(enabled||games);
-  document.documentElement.toggleAttribute('data-superchrome-linkedin-notifications',active);
+  if(!onPage)showing=false;
+  document.documentElement.toggleAttribute('data-superchrome-linkedin-notifications',active&&!showing);
   // Reclassify recycled rows and restore everything on route/preference changes.
   const previous=new Set(document.querySelectorAll(`[${attr}]`)),hidden=new Set();
   if(active&&games){
@@ -49,10 +51,10 @@
    const shadow=summary.attachShadow({mode:'open'});
    shadow.innerHTML='<style>:host{display:block;margin:12px 0}.note{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:#f2f5fa;color:#18243a;border:1px solid #ccd5e3;border-radius:12px;font:13px/1.5 system-ui}button{background:#254fd1;color:#fff;border:0;border-radius:7px;padding:7px 12px;font:600 12px system-ui;cursor:pointer}button:focus-visible{outline:2px solid #254fd1;outline-offset:3px}@media(prefers-color-scheme:dark){.note{background:#1c2940;color:#eef3ff;border-color:#495c7a}button{background:#aec3ff;color:#142346}}.note{background:var(--sc-surface,#fff);color:var(--sc-text,#182238);border-color:var(--sc-border,#bdc8da)}</style><div class="note"><span role="status"></span><button>Show</button></div>';
    globalThis.SuperChromeTheme?.attach(summary,shadow);
-   shadow.querySelector('button').onclick=async()=>{try{await chrome.storage.local.set({linkedinNotifications:false,linkedinGameNotifications:false});}catch{shadow.querySelector('button').textContent='Try again';}};
+   shadow.querySelector('button').onclick=()=>{showing=!showing;update();};
   }
-  const text=`${hidden.size} suggested notification${hidden.size===1?'':'s'} hidden`;
-  const status=summary.shadowRoot.querySelector('[role=status]');if(status.textContent!==text)status.textContent=text;
+  const count=`${hidden.size} suggested notification${hidden.size===1?'':'s'}`;
+  for(const [part,text] of [['[role=status]',showing?`Showing ${count} for now`:`${count} hidden`],['button',showing?'Hide':'Show']]){const node=summary.shadowRoot.querySelector(part);if(node.textContent!==text)node.textContent=text;}
   if(list.firstElementChild!==summary)list.prepend(summary);
   globalThis.SuperChromeTheme?.apply(summary);
  }

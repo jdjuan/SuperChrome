@@ -144,8 +144,10 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     if (!part.done || part.status !== 'pending' || blocked) continue;
     if ((part.voicedMs || 0) < MIN_VOICE_MS) { await S.put('parts', { ...part, status: 'silent', lines: [] }); continue; }
     if (!key) { blocked = 'Add your Vercel AI Gateway API key in Calls, Settings.'; continue; }
+    const audio = await S.audio(callId, 'part', part.seg);
+    if (!audio) { await S.put('parts', { ...part, status: part.lines?.length ? 'done' : 'silent', lines: part.lines || [] }); continue; } // only in the full recording by now
     try {
-     const result = await transcribe(await S.audio(callId, 'part', part.seg), key, meetLanguage);
+     const result = await transcribe(audio, key, meetLanguage);
      await S.put('parts', { ...(await S.get('parts', part.key)), status: 'done', error: '', lines: T.linesFrom(result, part.startMs, `p${part.seg}:`) });
     } catch (error) {
      await S.put('parts', { ...part, status: 'error', error: error.message });
@@ -176,7 +178,9 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     for (const session of sessions) {
      if ((session.voicedMs || 0) < MIN_VOICE_MS) continue;
      try {
-      const result = await transcribeFinal(callId, await S.audio(callId, 'full', session.seg), key, meetLanguage);
+      const audio = await S.audio(callId, 'full', session.seg);
+      if (!audio) throw new Error('The recording of this call is missing.');
+      const result = await transcribeFinal(callId, audio, key, meetLanguage);
       if (!result) return;
       finalLines.push(...T.linesFrom(result, session.startMs, `s${session.seg}:`));
      } catch (error) { finalError = error.message; finalLines = []; break; }
@@ -196,8 +200,28 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const self = updated && T.selfOf(updated);
    if (self) await chrome.storage.local.set({ meetSelfName: self });
    if (updated) await notify(updated);
+   if (final) await dropLiveAudio(callId).catch(() => {});
   });
  }
+
+ // The live parts are the same sound as the full recording, kept apart so the call can be read while it goes on. Once
+ // the final transcript is made from the full recording their audio goes, which halves what a call takes on disk. The
+ // full recording stays to listen to or download, so nothing goes unless all of it is really there.
+ const dropLiveAudio = callId => serial('data', callId, async () => {
+  const call = await S.get('calls', callId);
+  if (call?.status !== 'ready' || !call.final) return false;
+  const parts = await S.parts(callId), live = parts.filter(p => p.track === 'part' && p.status !== 'pending');
+  let full = 0;
+  for (const session of parts.filter(p => p.track === 'full')) {
+   const size = await S.audioSize(callId, 'full', session.seg);
+   if (!size) return false;
+   full += size;
+  }
+  const copies = await S.audioSize(callId, 'part');
+  if (!copies || full < copies * 0.8) return false;
+  for (const part of live) await S.removeAudio(callId, 'part', part.seg);
+  return true;
+ });
 
  // Screenshots are taken only when you press the camera. Each is kept with the call and saved right away to
  // Downloads/SuperChrome/Meet/<date and title>/; one that could not be saved is tried again when the call ends.
@@ -550,9 +574,12 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   chrome.notifications.clear(id);
  });
  chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
- chrome.runtime.onInstalled?.addListener(() => { sweep().catch(() => {}); }); // a transcript cut short by an update goes on
+ chrome.runtime.onInstalled?.addListener(async () => {
+  sweep().catch(() => {}); // a transcript cut short by an update goes on
+  for (const call of await S.listCalls()) await dropLiveAudio(call.id).catch(() => {}); // calls from before 3.57.0
+ });
  badge();
  // A transcript cut short because the browser stopped this background goes on by itself, without opening the popup.
  S.listCalls().then(calls => { for (const call of calls) if (call.status === 'transcribing') process(call.id); }).catch(() => {});
- globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState };
+ globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState, dropLiveAudio };
 })();

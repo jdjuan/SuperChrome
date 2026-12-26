@@ -1,7 +1,8 @@
 (() => {
  if (globalThis.SuperChromeCalls) return;
  // Recorded calls live only in this browser, in the extension's own IndexedDB.
- // calls: one row per call. pieces: 30-second audio blobs. parts: 5-minute chunks per track that get transcribed.
+ // calls: one row per call. pieces: 30-second audio blobs. parts: chunks per track that get transcribed ("part" live, during
+ // the call; "full" the whole session). The live ones lose their audio once the final transcript is ready: same sound.
  // shots: the screenshots you took during the call.
  let opening;
  function db() {
@@ -38,6 +39,10 @@
   const pieces = (await byCall('pieces', callId)).filter(p => p.track === track && p.seg === seg).sort((a, b) => a.n - b.n);
   return pieces.length ? new Blob(pieces.map(p => p.blob), { type: pieces[0].mime || 'audio/webm' }) : null;
  }
+ // Every piece of a track, or of one of its parts.
+ const pieceRange = (callId, track, seg) => { const from = seg == null ? `${callId}|${track}|` : partKey(callId, track, seg) + '|'; return IDBKeyRange.bound(from, from + '\uffff'); };
+ const audioSize = async (callId, track, seg) => (await run('pieces', 'readonly', s => s.getAll(pieceRange(callId, track, seg)))).reduce((bytes, p) => bytes + (p.blob?.size || 0), 0);
+ const removeAudio = (callId, track, seg) => run('pieces', 'readwrite', s => s.delete(pieceRange(callId, track, seg)));
  const shotKey = (callId, t) => `${callId}|${String(t).padStart(9, '0')}`;
  async function shots(callId) { return (await byCall('shots', callId)).sort((a, b) => a.t - b.t); }
  async function removeCall(callId) {
@@ -47,5 +52,5 @@
   await remove('calls', callId);
  }
 
- globalThis.SuperChromeCalls = { get, put, remove, pieceKey, partKey, shotKey, listCalls, parts, shots, audio, removeCall };
+ globalThis.SuperChromeCalls = { get, put, remove, pieceKey, partKey, shotKey, listCalls, parts, shots, audio, audioSize, removeAudio, removeCall };
 })();

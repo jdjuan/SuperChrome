@@ -66,11 +66,13 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   shots: async id => [...db.shots.values()].filter(p => p.callId === id).sort((a, b) => a.t - b.t).map(p => structuredClone(p)), partKey: (c, t, s) => `${c}|${t}|${s}`,
   listCalls: async () => [...db.calls.values()].map(c => structuredClone(c)).sort((a, b) => b.startedAt - a.startedAt),
   parts: async id => [...db.parts.values()].filter(p => p.callId === id).sort((a, b) => a.seg - b.seg || a.track.localeCompare(b.track)).map(p => structuredClone(p)),
-  audio: async (id, track, seg) => new Blob([...db.pieces.values()].filter(p => p.callId === id && p.track === track && p.seg === seg).map(p => p.blob), { type: 'audio/webm' }),
+  audio: async (id, track, seg) => { const pieces = [...db.pieces.values()].filter(p => p.callId === id && p.track === track && p.seg === seg); return pieces.length ? new Blob(pieces.map(p => p.blob), { type: 'audio/webm' }) : null; },
+  audioSize: async (id, track, seg) => [...db.pieces.values()].filter(p => p.callId === id && p.track === track && (seg == null || p.seg === seg)).reduce((n, p) => n + p.blob.size, 0),
+  removeAudio: async (id, track, seg) => { for (const [k, p] of db.pieces) if (p.callId === id && p.track === track && (seg == null || p.seg === seg)) db.pieces.delete(k); },
   removeCall: async id => { for (const s of ['pieces', 'parts', 'shots']) for (const [k, v] of db[s]) if (v.callId === id) db[s].delete(k); db.calls.delete(id); }
  };
  let storage = { meetRecord: true, meetLanguage: 'es', aiKeys: { gateway: 'vck-test' } };
- const captures = []; let front = true;
+ const captures = []; let front = true, installed = null;
  const chats = []; let chatAnswer = '{"suggest":false}';
  const handlers = [], requests = [], notices = [], removedListeners = [], tabMessages = [], badges = [], runtimeMessages = [], connects = [], sideOpened = [];
  let answer = () => said(['speaker_0', 0, 'Hola.']);
@@ -87,7 +89,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   },
   chrome: {
    storage: { local: { get: async d => ({ ...d, ...structuredClone(storage) }), set: async v => Object.assign(storage, v) } },
-   runtime: { onMessage: { addListener: f => handlers.push(f) }, onStartup: { addListener: () => {} }, onConnect: { addListener: f => connects.push(f) }, getURL: p => 'chrome-extension://id/' + p, sendMessage: async m => { runtimeMessages.push(m); } },
+   runtime: { onMessage: { addListener: f => handlers.push(f) }, onInstalled: { addListener: f => { installed = f; } }, onStartup: { addListener: () => {} }, onConnect: { addListener: f => connects.push(f) }, getURL: p => 'chrome-extension://id/' + p, sendMessage: async m => { runtimeMessages.push(m); } },
    sidePanel: { open: async o => { sideOpened.push(o); } },
    tabs: { onRemoved: { addListener: f => removedListeners.push(f) }, create: async () => {}, get: async id => ({ id, windowId: 42, active: front }), captureVisibleTab: async (windowId, options) => { captures.push({ windowId, ...options }); return 'data:image/jpeg;base64,' + audio('jpeg-' + captures.length); }, sendMessage: async (id, m) => { tabMessages.push({ id, ...m }); } },
    action: { setBadgeText: async ({ text }) => badges.push(text), setBadgeBackgroundColor: async () => {} },
@@ -157,6 +159,9 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(badges.at(-1), '', 'nothing covers the logo once the transcript is ready');
  assert.ok(tabMessages.some(m => m.type === 'meetProgress' && m.status === 'transcribing'), 'the Meet tab hears about progress');
  assert.ok(tabMessages.some(m => m.type === 'meetProgress' && m.status === 'ready'));
+ // The live parts were the same sound as the full recording: with the final transcript ready only that one stays.
+ const soundOf = id => [...db.pieces.values()].filter(p => p.callId === id).map(p => p.track + p.seg).sort().join();
+ assert.equal(soundOf('call-1'), 'full0,full0'); assert.equal(db.parts.get('call-1|part|0').lines.length, 2, 'the live text stays, in case you rejoin');
  // The browser stopped the background halfway through a transcript: started again, it goes on by itself.
  {
   const done = db.calls.get('call-1'), sent = requests.length;
@@ -186,6 +191,33 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(call.status, 'ready');
  assert.deepEqual(plain(call.turns.map(t => t.text)), ['Hola, soy Juan, les cuento rápido de qué se trata esto hoy.', 'Perdón, se me cerró el navegador.'], 'both sessions in one transcript');
  assert.match(T.toText(call), /No speech for 10 min/);
+ // Rejoined again, and this time the final pass fails: the live text of the parts whose sound is gone is still there.
+ await ask({ type: 'meetStart', title: 'Lead call', code: 'abc-defg-hij' }, { tab: { id: 9 } });
+ answer = req => /^part/.test(req.audio) ? said(['speaker_0', 0, 'Una última cosa.']) : { status: 402 };
+ await piece('part', 2, 0, true, 'part-2', { startMs: 900000 }); await piece('full', 2, 0, true, 'full-d', { startMs: 900000 });
+ await ask({ type: 'meetEnd', callId: 'call-1' }); await settle(80);
+ call = db.calls.get('call-1'); assert.equal(call.status, 'error');
+ assert.match(call.turns.map(t => t.text).join(' '), /Hola, soy Juan.*Hola Juan, mucho gusto\..*Una última cosa\./);
+ assert.equal(soundOf('call-1'), 'full0,full0,full1,full2,part2', 'nothing goes while the transcript needs attention');
+ for (const part of [...db.parts.values()].filter(p => p.callId === 'call-1' && p.track === 'part' && p.lines?.length)) db.parts.set(part.key, { ...part, status: 'pending' });
+ answer = () => said(['speaker_0', 1, 'Hola, soy Juan, les cuento rápido de qué se trata esto hoy.']);
+ await ask({ type: 'callRetry', callId: 'call-1' }, {}); await settle(80);
+ assert.equal(db.calls.get('call-1').status, 'ready'); assert.equal(db.parts.get('call-1|part|0').lines.length, 2, 'asking again for a part without sound keeps its text');
+ assert.equal(soundOf('call-1'), 'full0,full0,full1,full2');
+ // Calls from before this: an update frees theirs too, and never when the full recording is not all there.
+ {
+  const drop = context.SuperChromeCallsBackground.dropLiveAudio, row = db.calls.get('call-1');
+  const old = (id, change, pieces) => { db.calls.set(id, { ...row, id, code: '', ...change }); for (const [track, seg, bytes] of pieces) { if (track !== 'gone') db.pieces.set(`${id}|${track}|${seg}|0`, { key: `${id}|${track}|${seg}|0`, callId: id, track, seg, n: 0, blob: new Blob(['x'.repeat(bytes)]) }); const t = track === 'gone' ? 'full' : track; db.parts.set(`${id}|${t}|${seg}`, { key: `${id}|${t}|${seg}`, callId: id, track: t, seg, status: t === 'part' ? 'done' : 'pending', done: true, lines: [] }); } };
+  old('old-1', {}, [['part', 0, 50], ['part', 1, 50], ['full', 0, 98]]);
+  old('old-2', {}, [['part', 0, 50], ['full', 0, 50], ['gone', 1, 0]]); // one session of the recording is missing
+  old('old-3', {}, [['part', 0, 90], ['full', 0, 20]]); // the recording is shorter than the live parts
+  old('old-4', { final: false }, [['part', 0, 50], ['full', 0, 50]]); // its transcript was made from the live parts
+  old('old-5', { status: 'recording', lastAudioAt: Date.now() }, [['part', 0, 50], ['full', 0, 50]]);
+  await installed({ reason: 'update' }); await settle();
+  assert.deepEqual(['old-1', 'old-2', 'old-3', 'old-4', 'old-5'].map(soundOf), ['full0', 'full0,part0', 'full0,part0', 'full0,part0', 'full0,part0']);
+  assert.equal(await drop('old-1'), false, 'nothing left to do'); assert.equal(await drop('nobody'), false);
+  for (const id of ['old-1', 'old-2', 'old-3', 'old-4', 'old-5']) await store.removeCall(id);
+ }
 
  // "Stop" / "Don't record" holds for that meeting even after a reload.
  await ask({ type: 'meetSkip', code: 'abc-defg-hij' });
@@ -201,14 +233,14 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  await ask({ type: 'meetEnd', callId: 'call-2' });
  await settle(60);
  call = db.calls.get('call-2');
- assert.equal(call.status, 'error'); assert.match(call.error, /out of credit/);
+ assert.equal(call.status, 'error'); assert.match(call.error, /out of credit/); assert.equal(soundOf('call-2'), 'full0,part0');
  assert.deepEqual(plain(call.turns.map(t => t.text)), ['Tell me about yourself.']);
  await settle();
  assert.equal(badges.at(-1), '!');
  answer = () => said(['speaker_0', 0, 'Tell me about yourself.'], ['speaker_1', 2, 'Sure.']);
  await ask({ type: 'callRetry', callId: 'call-2' }, {});
  await settle(60);
- assert.equal(db.calls.get('call-2').status, 'ready'); assert.equal(db.calls.get('call-2').turns.length, 2);
+ assert.equal(db.calls.get('call-2').status, 'ready'); assert.equal(db.calls.get('call-2').turns.length, 2); assert.equal(soundOf('call-2'), 'full0');
  // A dropped connection: the final transcript is tried again by itself, without a "needs attention" notice.
  {
   const realTimeout = context.setTimeout, noticesBefore = notices.length; let drops = 3;
