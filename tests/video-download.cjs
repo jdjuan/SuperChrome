@@ -57,6 +57,28 @@ function setup(url,html,stored={}){
  {const group=t.w.document.querySelector('[role=group]'),inline=group.querySelector('[data-superchrome="video-download-inline"]');assert.ok(inline);inline.shadowRoot.querySelector('button').click();await tick();assert.equal(t.sent.at(-1).url,'https://x.com/u/status/5');}
  t.w.close();
 
+ // X's 2026 layout: no data-testid and no <time>. Each video still uses its own post's link and joins that post's row.
+ {const post26=(id,extra='')=>`<article>${extra}<a href="/u/status/${id}">Dec 24</a><a href="/u/status/${id}/people">2 others</a><video></video><div role="group" aria-label="Video"></div><div role="group" aria-label="6 replies"><div data-engagement-action="reply"></div><div data-engagement-action="like"></div></div></article>`;
+  const urls=async(url,html)=>{t=setup(url,html);for(const v of t.w.document.querySelectorAll('video'))t.size(v);await t.flush();const out=[];
+   for(const h of t.w.document.querySelectorAll('[data-superchrome="video-download-inline"]')){assert.equal(h.parentElement.getAttribute('aria-label'),'6 replies','in the action row');h.shadowRoot.querySelector('button').click();await tick();out.push(t.sent.at(-1).url);}
+   assert.equal(t.buttons().length,0,'no floating copy');t.w.close();return out;};
+  assert.deepEqual(await urls('https://x.com/search?q=v',post26('1')+post26('2')),['https://x.com/u/status/1','https://x.com/u/status/2']);
+  assert.deepEqual(await urls('https://x.com/u/status/5',post26('4')+post26('5','<a href="/q/status/9">Dec 1</a>')+post26('6')),['https://x.com/u/status/4','https://x.com/u/status/5','https://x.com/u/status/6'],'an open thread never mixes up its videos');}
+ // The action row often loads after the video: the button starts floating over the video, then moves into the row
+ // without its floating coordinates, which would push it out of sight and give the row a scrollbar.
+ for(const [url,html,row] of [
+  ['https://www.youtube.com/watch?v=abc','<div id="movie_player"><video></video></div><ytd-watch-metadata></ytd-watch-metadata>',d=>{const bar=d.createElement('div');bar.id='top-level-buttons-computed';Object.defineProperty(bar,'offsetParent',{get:()=>d.body});d.querySelector('ytd-watch-metadata').append(bar);return bar;}],
+  ['https://x.com/home',post('5'),d=>{const bar=d.createElement('div');bar.setAttribute('role','group');bar.innerHTML='<div data-testid="like"></div>';d.querySelector('article').append(bar);return bar;}]]){
+  t=setup(url,html);t.size(t.w.document.querySelector('video'));await t.flush();
+  const floating=t.buttons()[0];assert.ok(floating.style.left&&floating.style.top,'floats over the video first');
+  const bar=row(t.w.document);await t.flush();
+  const moved=bar.querySelector('[data-superchrome="video-download-inline"]').shadowRoot.querySelector('button');
+  assert.equal(moved,floating);assert.equal(moved.style.left,'');assert.equal(moved.style.top,'');assert.equal(t.buttons().length,0);
+  // If the site rebuilds its row, the button floats again and comes back clean.
+  bar.remove();await t.flush();assert.ok(t.buttons()[0].style.left);
+  const again=row(t.w.document);await t.flush();assert.equal(again.querySelector('[data-superchrome="video-download-inline"]').shadowRoot.querySelector('button').style.left,'');
+  t.w.close();}
+
  // Instagram: the video's button joins the row of interaction icons, right after Share.
  {const ig=new JSDOM('<main><article><video id="v"></video><section><div><div role="button"><svg aria-label="Like"></svg></div></div><div><div role="button"><svg aria-label="Comment"></svg></div></div><div id="share"><div role="button"><svg aria-label="Share"></svg></div></div><div id="save"><div role="button"><svg aria-label="Save"></svg></div></div></section></article></main>',{url:'https://www.instagram.com/p/t/',runScripts:'outside-only'}).window;const frames=[];ig.SVGElement.prototype.getBoundingClientRect=function(){return {width:24,height:24,top:0,left:0,right:24,bottom:24};};
   ig.chrome={storage:{onChanged:{addListener(){}},local:{get:async d=>d}},runtime:{}};ig.requestAnimationFrame=f=>frames.push(f);

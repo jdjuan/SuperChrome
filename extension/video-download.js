@@ -55,13 +55,21 @@
     const targets = [];
     for (const video of document.querySelectorAll('article video')) {
       const article = video.closest('article');
-      const link = [...article.querySelectorAll('a[href*="/status/"]')].find(a => a.querySelector('time'));
-      let path = '';
-      try { path = new URL(link?.href || location.href, location.href).pathname; } catch {}
-      if (!/\/status\/\d+/.test(path)) continue;
+      const path = xPostPath(article);
+      if (!path) continue;
       targets.push({video, url: location.origin + path, scope: article, anchor: xAnchor(article)});
     }
     return targets;
+  }
+
+  // The post's own link is its date. The 2026 layout has no <time>, so take the page's own post when the article links
+  // to it (an open post can quote another one above its date), else the first link to a post.
+  function xPostPath(article) {
+    const id = path => path.match(/\/status\/(\d+)/)?.[1];
+    const links = [...article.querySelectorAll('a[href*="/status/"]')].map(a => ({dated: !!a.querySelector('time'), path: new URL(a.href, location.href).pathname}));
+    const posts = links.filter(link => /\/status\/\d+\/?$/.test(link.path)), open = id(location.pathname);
+    const link = links.find(link => link.dated) || (open && posts.find(link => id(link.path) === open)) || posts[0];
+    return link && id(link.path) ? link.path : open ? location.pathname : '';
   }
 
   // The site's own row of action buttons (like, share…), when it is on the page.
@@ -69,7 +77,8 @@
     return [...document.querySelectorAll('ytd-watch-metadata #top-level-buttons-computed')].find(el => el.offsetParent !== null) || null;
   }
   function xAnchor(article) {
-    const groups = [...article.querySelectorAll('[role="group"]')].filter(g => g.querySelector('[data-testid="like"], [data-testid="unlike"]'));
+    // data-testid is the older X layout, data-engagement-action the 2026 one.
+    const groups = [...article.querySelectorAll('[role="group"]')].filter(g => g.querySelector('[data-testid="like"], [data-testid="unlike"], [data-engagement-action="like"], [data-engagement-action="unlike"]'));
     return groups.at(-1) || null;
   }
   function place(entry) {
@@ -165,7 +174,11 @@
           entry.inline.attachShadow({mode: 'open'}).innerHTML = `<style>${INLINE_STYLE}</style>`;
         }
         if (entry.inline.parentElement !== anchor) anchor.append(entry.inline);
-        if (entry.button.parentNode !== entry.inline.shadowRoot) entry.inline.shadowRoot.append(entry.button);
+        if (entry.button.parentNode !== entry.inline.shadowRoot) {
+          // Drop the floating coordinates: in the row they would push the button out of sight and add a scrollbar.
+          entry.button.style.left = entry.button.style.top = '';
+          entry.inline.shadowRoot.append(entry.button);
+        }
         if (Date.now() - entry.themedAt > 1000) { entry.themedAt = Date.now(); globalThis.SuperChromeTheme?.apply(entry.inline); }
       } else {
         entry.inline?.remove();

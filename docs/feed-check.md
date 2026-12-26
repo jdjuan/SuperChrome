@@ -1,7 +1,7 @@
-# Weekly feed-blocker and Instagram sound check
+# Weekly feed-blocker, Instagram sound and download button check
 
 Social sites redesign their pages without notice, which can silently break SuperChrome's
-feed blockers and Instagram's auto-unmute. This check runs weekly as a T3 scheduled task
+feed blockers, Instagram's auto-unmute and the download buttons. This check runs weekly as a T3 scheduled task
 ("SuperChrome weekly feed check"). It can also be run by hand.
 
 ## How a page reports its health
@@ -87,6 +87,48 @@ When it fails: compare Instagram's player with what `instagram-audio.js` expects
 `aria-label`, one video per player), update it and `tests/instagram-audio.cjs`, then continue with
 step 2 below.
 
+## Download buttons
+
+`extension/video-download.js` (YouTube and X) and `extension/instagram-images.js` (Instagram) put a
+download button in each site's own row of actions, after Share. In the same tab, open:
+
+| Site | URL |
+| --- | --- |
+| YouTube | https://www.youtube.com/watch?v=rC3vfLjbRz0 |
+| X, list | https://x.com/search?q=from%3ANASA%20filter%3Anative_video&f=live |
+| X, open post | the first post of that list (click its date) |
+| Instagram | https://www.instagram.com/reels/ |
+
+On each page, wait about 8 seconds, then run:
+
+```js
+({videos: document.querySelectorAll('article video').length, // X only
+  buttons: [...document.querySelectorAll('[data-superchrome$="download-inline"]')].map(host => {
+    const slot = host.getBoundingClientRect(), button = host.shadowRoot.querySelector('button')?.getBoundingClientRect();
+    let row = host.parentElement;
+    while (row && !/auto|scroll/.test(getComputedStyle(row).overflowX)) row = row.parentElement;
+    return {inPlace: !!button && button.width > 0 && Math.abs(button.left - slot.left) < 2 && Math.abs(button.top - slot.top) < 2,
+      scrollbar: !!row && row !== document.body && row !== document.documentElement && row.scrollWidth > row.clientWidth + 1};
+  })})
+```
+
+A page passes when it has at least one button (on X, as many as `videos`), every `inPlace` is true and
+every `scrollbar` is false. Take a small screenshot too: the button is visible, and the row has no gap
+or horizontal bar.
+
+On YouTube, also check a row that loads late, which is when the button once ended up out of sight:
+run this, then the check above again.
+
+```js
+const row = [...document.querySelectorAll('ytd-watch-metadata #top-level-buttons-computed')].find(el => el.offsetParent);
+row.id = 'late'; await new Promise(r => setTimeout(r, 2500));
+row.id = 'top-level-buttons-computed'; await new Promise(r => setTimeout(r, 2500));
+```
+
+Do not click the buttons: that downloads the video. No button on a site can also mean its switch is off
+in the popup; if its row still matches `youtubeAnchor`, `xAnchor` or Instagram's Share icon, report it as
+skipped and do not change settings.
+
 ## When a site fails
 
 1. Inspect the live page structure and update that site's focus script so the main rule hides the
@@ -97,6 +139,6 @@ step 2 below.
    extension reloads itself, then check the site again in Chrome, in light and dark mode.
 4. Commit and push to `main` (see `AGENTS.md`).
 
-Finish with a short report: one line per site and one for Instagram sound (pass, fixed, skipped or
-failed, with the reason).
+Finish with a short report: one line per site, one for Instagram sound and one for the download buttons
+(pass, fixed, skipped or failed, with the reason).
 Close the tab you opened.
