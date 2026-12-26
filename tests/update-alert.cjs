@@ -6,7 +6,7 @@ const tick=async()=>{for(let i=0;i<20;i++)await new Promise(r=>setImmediate(r));
 function load(store,release,opt={}){
  const st={fetches:0,badge:'',title:'',notes:[],cleared:0,popups:0,listeners:{}};const on=n=>({addListener:f=>st.listeners[n]=f});
  const ctx={Date,AbortSignal:{timeout:()=>undefined},Promise,
-  fetch:async u=>{if(u==='manifest.json')return{json:async()=>({version:opt.disk||'3.3.0'})};st.fetches++;if(opt.during)await opt.during();return{ok:true,json:async()=>release}},
+  fetch:async u=>{if(u==='manifest.json')return{json:async()=>({version:opt.disk||'3.3.0'})};st.fetches++;if(opt.during)await opt.during();if(opt.offline)throw Error('offline');return{ok:true,json:async()=>release}},
   chrome:{runtime:{id:'me',getManifest:()=>({version:'3.3.0'}),getURL:p=>p,onStartup:on('startup'),onInstalled:on('installed'),onMessage:on('message'),lastError:null,connectNative:()=>{const port={sent:[],l:{},onMessage:{addListener:f=>port.l.msg=f},onDisconnect:{addListener:f=>port.l.dis=f},postMessage:m=>{port.sent.push(m);opt.native?.(port);},disconnect:()=>{}};st.port=port;return port;}},
    storage:{local:{get:async k=>typeof k==='string'?{[k]:store[k]}:{...k,...store},set:async s=>Object.assign(store,s),remove:async ks=>ks.forEach(k=>delete store[k])},onChanged:on('changed')},
    action:{setBadgeText:async o=>st.badge=o.text,setBadgeBackgroundColor:async()=>{},setTitle:async o=>st.title=o.title,openPopup:async()=>{if(opt.noWindow)throw Error('no window');st.popups++;}},
@@ -47,6 +47,10 @@ function load(store,release,opt={}){
  store={superChromeUpdateCache:{checkedAt:Date.now()-2*3600000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();assert.equal(t.fetches,1,'a saved answer older than an hour is refreshed');
  store={superChromeUpdateCache:{checkedAt:Date.now()-5*60000,release:rel('3.3.0')}};t=load(store,rel('3.4.0'));await tick();t.listeners.created();await tick();assert.equal(t.fetches,1,'a new window asks GitHub fresh');assert.equal(t.badge,'NEW');
  t.listeners.created();await tick();assert.equal(t.fetches,1,'but not twice within a minute');
+ // Offline when it asks: the update already found stays announced, and it asks again after ten minutes, not an hour.
+ store={superChromeUpdateCache:{checkedAt:Date.now()-2*3600000,release:rel('3.4.0')}};t=load(store,rel('3.4.0'),{offline:true});await tick();assert.equal(t.fetches,1);assert.equal(t.badge,'NEW');
+ const wait=Date.now()-store.superChromeUpdateCache.checkedAt;assert.ok(wait>49*60000&&wait<51*60000,'next try in ten minutes');
+ store={};t=load(store,rel('3.4.0'),{offline:true});await tick();assert.equal(t.badge,'');
  // Blocked notifications: SuperChrome opens its own popup with the update box, once per version, retrying on focus.
  store={};t=load(store,rel('3.4.0'),{blocked:true});await tick();assert.equal(t.popups,1,'popup opens by itself');assert.equal(store.superChromeOpenUpdateBox,true);assert.equal(store.superChromeUpdatePopped,'3.4.0');
  t=load(store,rel('3.4.0'));await tick();assert.equal(t.popups,0,'only once per version');

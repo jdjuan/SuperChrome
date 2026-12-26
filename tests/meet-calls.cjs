@@ -157,6 +157,15 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  assert.equal(badges.at(-1), '', 'nothing covers the logo once the transcript is ready');
  assert.ok(tabMessages.some(m => m.type === 'meetProgress' && m.status === 'transcribing'), 'the Meet tab hears about progress');
  assert.ok(tabMessages.some(m => m.type === 'meetProgress' && m.status === 'ready'));
+ // The browser stopped the background halfway through a transcript: started again, it goes on by itself.
+ {
+  const done = db.calls.get('call-1'), sent = requests.length;
+  db.calls.set('call-1', { ...done, status: 'transcribing', final: false, turns: [] });
+  const silent = { addListener: () => {} }, restarted = { ...context, chrome: { ...context.chrome, runtime: { ...context.chrome.runtime, onMessage: silent }, tabs: { ...context.chrome.tabs, onRemoved: silent } } };
+  restarted.importScripts = () => { restarted.SuperChromeCalls = store; restarted.SuperChromeCallText = T; vm.runInContext(read('calls-playbooks.js'), restarted); vm.runInContext(read('calls-suggest.js'), restarted); };
+  vm.createContext(restarted); vm.runInContext(read('calls-background.js'), restarted); await settle(60);
+  assert.equal(db.calls.get('call-1').status, 'ready'); assert.equal(db.calls.get('call-1').final, true); assert.equal(requests.length, sent + 1, 'the whole call is sent once');
+ }
  // Renaming a speaker; opening it clears NEW.
  await ask({ type: 'callRename', callId: 'call-1', speaker: 's0:speaker_1', name: 'Valentina' }, {});
  assert.equal(T.nameOf(db.calls.get('call-1'), 's0:speaker_1'), 'Valentina');
@@ -562,7 +571,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  const manifest = JSON.parse(read('manifest.json'));
  assert.ok(manifest.permissions.includes('notifications') && manifest.permissions.includes('unlimitedStorage'));
  assert.ok(!manifest.permissions.includes('sidePanel') && !manifest.side_panel, 'no side panel'); assert.ok(!fs.existsSync(path.join(dir, 'coach.html')) && !fs.existsSync(path.join(dir, 'meet-coach-open.js')));
- assert.ok(manifest.optional_host_permissions.includes('https://ai-gateway.vercel.sh/*'));
+ assert.ok(manifest.host_permissions.includes('<all_urls>') && !manifest.optional_host_permissions, 'all sites already covers the AI Gateway; listing it again makes Chrome show warnings');
  assert.ok(manifest.content_scripts.some(c => c.matches.includes('https://meet.google.com/*') && c.js.includes('meet-recorder.js')));
  // The audio of the other people is caught from Meet's own call connection, not from its page.
  assert.ok(manifest.content_scripts.some(c => c.matches.includes('https://meet.google.com/*') && c.js.includes('meet-audio-tap.js') && c.world === 'MAIN' && c.run_at === 'document_start'));

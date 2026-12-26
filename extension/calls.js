@@ -61,7 +61,7 @@
   order.forEach((speaker, i) => {
    const name = T.nameOf(call, speaker);
    if (editing === speaker) {
-    const input = el('input', { value: call.names?.[speaker] || name, 'aria-label': 'Speaker name', maxLength: 60 });
+    const input = el('input', { value: call.names?.[speaker] || name, ariaLabel: 'Speaker name', maxLength: 60 });
     const done = async () => { editing = ''; await send({ type: 'callRename', callId: call.id, speaker, name: input.value }); refresh(true); };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') done(); if (e.key === 'Escape') { editing = ''; paint(true); } });
     input.addEventListener('blur', done);

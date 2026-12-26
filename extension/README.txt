@@ -3,6 +3,6 @@ SuperChrome for Chrome and Brave
 Install: https://jdjuan.io/superchrome
 Source and releases: https://github.com/jdjuan/SuperChrome
 
-Keep the extracted folder in a permanent location. Open the browser extensions page, enable Developer mode and Load unpacked the folder with manifest.json. For optional video downloads, open Save and Copy Prompt.
+Keep the extracted folder in a permanent location. Open the browser extensions page, enable Developer mode and Load unpacked the folder with manifest.json. Instagram and X downloads work right away. For YouTube downloads, open SuperChrome, YouTube, Set up the YouTube helper.
 
-Updates are detected from public GitHub releases when the popup opens, at most once per day; Check updates retries immediately. Copy update prompt guides replacement in place and reloading. Settings remain in browser storage. Updates are not installed automatically.
+SuperChrome looks for new versions on GitHub when the browser starts and at most once an hour after that, and shows NEW on its icon when one is out. Update now installs it with one click through the local helper; Copy update prompt hands the job to your AI assistant instead. Settings stay in browser storage.

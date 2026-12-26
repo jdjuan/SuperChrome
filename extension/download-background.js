@@ -1,8 +1,10 @@
 // Video downloads. Instagram and X save directly through chrome.downloads;
 // YouTube (and direct-download failures) use the optional local helper.
 const PAGE_HOSTS = ['youtube.com','www.youtube.com','m.youtube.com','youtu.be','instagram.com','www.instagram.com','x.com','www.x.com','twitter.com','www.twitter.com','mobile.twitter.com'];
-const HELPER_MISSING = 'YouTube downloads need the local helper. Open SuperChrome → YouTube and copy the setup prompt.';
+const HELPER_MISSING = 'YouTube downloads need the local helper. Open SuperChrome, YouTube, and copy the setup prompt.';
+const PROGRESS_MS = 1000;
 let busy = false;
+globalThis.superChromeDownloading = () => busy; // a restart would cut the download off, so updates wait for it
 
 function siteOf(url) {
   const host = url.hostname;
@@ -86,10 +88,16 @@ function downloadDirect(files, updateJob) {
 
 function downloadWithHelper(message, updateJob, directError) {
   return new Promise(resolve => {
-    let finished = false;
+    let finished = false, savedAt = 0;
     const port = chrome.runtime.connectNative('io.jdjuan.local_video');
     port.onMessage.addListener(result => {
       if (typeof result.ok === 'boolean') finished = true;
+      // The helper reports its progress many times a second (10,000 times for one long video), and every update saved
+      // here reaches every open tab: once a second is enough.
+      if (!finished && /^\[download\]\s+[\d.]+%/.test(result.message || '')) {
+        if (Date.now() - savedAt < PROGRESS_MS) return;
+        savedAt = Date.now();
+      }
       updateJob(result);
       if (finished) resolve();
     });

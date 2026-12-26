@@ -109,8 +109,9 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   if (call.tabId != null) chrome.tabs.sendMessage(call.tabId, message)?.catch?.(() => {}); // the Meet tab may be gone
   chrome.runtime.sendMessage(message)?.catch?.(() => {}); // an open popup or Calls page
  }
- // While transcribing, keep the percentage moving.
- setInterval(async () => { for (const call of await S.listCalls()) if (call.status === 'transcribing') announce(call); }, 2000);
+ // While transcribing, keep the percentage moving. The rest of the time the calls are not read at all: they hold every
+ // transcript.
+ setInterval(async () => { if (running.size) for (const call of await S.listCalls()) if (call.status === 'transcribing') announce(call); }, 2000);
 
  async function notify(call) {
   try {
@@ -504,12 +505,14 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   },
   async meetDiscard(message) { await S.removeCall(message.callId); badge(); return { ok: true }; },
   async openCall(message) { await chrome.tabs.create({ url: chrome.runtime.getURL('calls.html' + (message.callId ? '#' + message.callId : '')) }); return { ok: true }; },
-  async callsList() {
+  async callsList(message) {
    await sweep();
    // Calls from before your name was known still leave you out of their names.
    const { meetSelfName = '' } = await chrome.storage.local.get({ meetSelfName: '' });
    const calls = (await S.listCalls()).map(c => (meetSelfName && !c.selfName ? { ...c, selfName: meetSelfName } : c));
-   return { ok: true, calls: calls.map(c => ({ ...c, live: progressOf(c), label: T.titleOf(c), with: T.withWhom(c) })) };
+   const extra = c => ({ live: progressOf(c), label: T.titleOf(c), with: T.withWhom(c) });
+   // The popup asks often and only lists the calls: without their transcripts, which are megabytes after a few months.
+   return { ok: true, calls: calls.map(c => (message.brief ? { id: c.id, title: c.title, status: c.status, seen: c.seen, startedAt: c.startedAt, endedAt: c.endedAt, ...extra(c) } : { ...c, ...extra(c) })) };
   },
   async callsSeen() {
    for (const call of await S.listCalls()) if ((call.status === 'ready' || call.status === 'error') && !call.seen) await updateCall(call.id, () => ({ seen: true }));
@@ -549,5 +552,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
  chrome.runtime.onInstalled?.addListener(() => { sweep().catch(() => {}); }); // a transcript cut short by an update goes on
  badge();
+ // A transcript cut short because the browser stopped this background goes on by itself, without opening the popup.
+ S.listCalls().then(calls => { for (const call of calls) if (call.status === 'transcribing') process(call.id); }).catch(() => {});
  globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState };
 })();

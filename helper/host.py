@@ -68,6 +68,7 @@ def main():
  code=process.wait()
  if code==0:
   if not outputs:raise ValueError('Download output could not be verified')
+  kept=[]
   for output in outputs:
    if plays_everywhere(output,ffmpeg):continue
    send({'message':'Preparing compatible MP4…'})
@@ -77,9 +78,12 @@ def main():
     target=output.with_suffix('.mp4')
     converted.replace(target)
     if output!=target:output.unlink()
+   except (OSError,subprocess.SubprocessError):
+    # The video itself is saved: keep it in the format the site gave.
+    kept.append(output.name)
    finally:
     converted.unlink(missing_ok=True)
- send({'ok':code==0,'message':('Saved to '+str(folder)) if code==0 else 'Download failed. '+explain('\n'.join(tail))})
+ send({'ok':code==0,'message':('Saved to '+str(folder)+(' in its original format; converting it did not work.' if kept else '')) if code==0 else 'Download failed. '+explain('\n'.join(tail))})
 # ---- One-click SuperChrome updates ----------------------------------------------------------------
 # Only the latest public GitHub release is installed, verified against its SHA256SUMS.txt. The folder
 # comes from the browser's own record of where the unpacked extension that called us is loaded from.

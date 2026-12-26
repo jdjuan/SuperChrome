@@ -56,6 +56,8 @@
     const data = await chrome.storage.local.get(key);
     if (social || linkedin) syncRoute();
     if (!document.documentElement) return;
+    // Nothing hidden here: leave the page untouched. Some sites check their own markup and redraw when they find extras.
+    if (!data[key]?.length) { style?.remove(); return; }
     if (!style?.isConnected) { style = document.createElement('style'); style.dataset.superchrome = 'hidden-elements'; document.documentElement.append(style); }
     while (style.sheet.cssRules.length) style.sheet.deleteRule(0);
     for (const rule of data[key] || []) {

@@ -1,6 +1,7 @@
 const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const read=f=>fs.readFileSync(path.join(__dirname,'../extension',f),'utf8'),tick=()=>new Promise(r=>setImmediate(r));
 (async()=>{
+ {const w={};new Function('globalThis',read('helper-setup.js'))(w);assert.equal(w.superChromeHelperSource,fs.readFileSync(path.join(__dirname,'../helper/host.py'),'utf8').replace(/^#!.*\n/,'#!/usr/bin/env python3\n'),'run: npm run helper');}
  const d=new JSDOM(read('popup.html'),{url:'https://extension.test',runScripts:'outside-only'}),w=d.window;let installed=false,copied='',changed;
  w.navigator.clipboard={writeText:async value=>copied=value};w.chrome={runtime:{id:'actual-installed-id',sendMessage:(message,cb)=>cb(installed?{ok:true}:{ok:false,error:'Missing host'})},storage:{local:{get:async()=>({})},onChanged:{addListener:fn=>changed=fn}}};
  w.eval(read('helper-setup.js'));w.eval(read('download-popup.js'));await tick();

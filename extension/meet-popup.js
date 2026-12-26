@@ -11,7 +11,7 @@
  const say = text => { status.textContent = text; };
  const page = where => chrome.tabs.create({ url: chrome.runtime.getURL('calls.html' + (where ? '#' + where : '')) });
  const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
- let settings = { meetRecord: false, meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} }, activeTab = null, fileText = '';
+ let settings = { meetRecord: false, meetPlaybooks: '', meetPlaybooksDefault: false, aiKeys: {} }, activeTab = null;
 
  async function hasKey() {
   try { return !!settings.aiKeys?.gateway && await chrome.permissions.contains({ origins: [ORIGIN] }); } catch { return false; }
@@ -110,12 +110,14 @@
   }
  }
 
- let shownCalls = null, markedSeen = false;
+ let shownCalls = null, markedSeen = false, moving = true;
  async function refresh() {
   let calls = [];
-  try { calls = (await chrome.runtime.sendMessage({ type: 'callsList' }))?.calls || []; } catch { /* background asleep or reloading */ }
+  try { calls = (await chrome.runtime.sendMessage({ type: 'callsList', brief: true }))?.calls || []; } catch { /* background asleep or reloading */ }
   shownCalls ??= new Set(calls.filter(c => c.status === 'ready' && !c.seen).map(c => c.id));
   for (const c of calls) if (shownCalls.has(c.id)) c.seen = false;
+  // Something changes every second only while a call is recorded or transcribed, or when a call tab is in front.
+  moving = calls.some(c => c.status === 'recording' || c.status === 'transcribing') || /^https:\/\/(meet\.google\.com|([a-z0-9-]+\.)*zoom\.us)\//.test(activeTab?.url || '');
   showCalls(calls);
   await showNow(calls);
   await showShot();
@@ -125,8 +127,7 @@
  }
 
  chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => { activeTab = tab || null; refresh(); });
- const file = fetch(chrome.runtime.getURL('private/call-playbooks.md')).then(r => (r.ok ? r.text() : ''), () => '').then(text => { fileText = text; });
- Promise.all([chrome.storage.local.get(settings), file]).then(([stored]) => { settings = stored; return paint(); }).catch(() => say('Could not read the Google Meet settings. Reopen SuperChrome to retry.'));
+ chrome.storage.local.get(settings).then(stored => { settings = stored; return paint(); }).catch(() => say('Could not read the Google Meet settings. Reopen SuperChrome to retry.'));
  chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   let touched = false;
@@ -134,5 +135,5 @@
   if (touched) paint();
  });
  chrome.runtime.onMessage.addListener(message => { if (message?.type === 'meetProgress') refresh(); });
- setInterval(refresh, 1000);
+ setInterval(() => { if (moving) refresh(); }, 1000);
 })();

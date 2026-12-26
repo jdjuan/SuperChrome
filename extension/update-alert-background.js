@@ -6,6 +6,7 @@
   const API = 'https://api.github.com/repos/jdjuan/SuperChrome/releases/latest';
   const ROOT = 'https://github.com/jdjuan/SuperChrome/releases';
   const MAX_AGE = 3600000, // reuse GitHub's answer for an hour; Chrome starting or a new window asks fresh
+    RETRY_AGE = 600000, // offline or GitHub busy: ask again after ten minutes
     NOTE = 'superchrome-update';
   const current = chrome.runtime.getManifest().version;
   let lastRun = 0, running = null, again = false, againFresh = false;
@@ -35,8 +36,9 @@
       await chrome.storage.local.set({ superChromeUpdateCache: { checkedAt: Date.now(), release } });
       return release;
     } catch {
-      await chrome.storage.local.set({ superChromeUpdateCache: { checkedAt: Date.now() } }).catch(() => {});
-      return null;
+      // Keep the last answer, so an update already announced does not vanish because the Mac was offline for a moment.
+      await chrome.storage.local.set({ superChromeUpdateCache: { ...cache, checkedAt: Date.now() - MAX_AGE + RETRY_AGE } }).catch(() => {});
+      return cache?.release || null;
     }
   }
 
@@ -143,7 +145,7 @@
         await chrome.storage.local.set({ superChromeJustUpdated: result.version || '' });
         await job({ state: 'done', message: result.message || 'Installed. SuperChrome restarts itself now.' });
         // Reload as soon as the new manifest is stable, or once the call in progress is over.
-        Promise.resolve(globalThis.checkForInstalledUpdate?.(true)).then(outcome => { if (outcome === 'waiting') job({ state: 'waiting', message: 'Installed. It starts when your call ends, so the recording isn’t cut.' }); });
+        Promise.resolve(globalThis.checkForInstalledUpdate?.(true)).then(outcome => { if (outcome === 'waiting') job({ state: 'waiting', message: 'Installed. It starts when your call or download ends, so nothing is cut off.' }); });
         resolve(true);
       });
       port.onDisconnect.addListener(() => {

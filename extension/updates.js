@@ -47,13 +47,21 @@
   try{await navigator.clipboard.writeText(prompt);status.textContent='Prompt copied. Now:';steps.hidden=false;}catch{status.textContent='Copy failed. Try again.';}
  };
  // An unpacked extension serves its files from disk, so a newer manifest here means the update is installed but not yet loaded.
+ // The background can also be the old one while this page is new (files replaced while the browser was closed): then it
+ // answers with an older code version, or not at all. One restart fixes it, so it is offered once per version.
+ const ask=async type=>(await (async()=>chrome.runtime.sendMessage({type}))().catch(()=>null))||null;
+ const code=globalThis.superChromeCodeVersion;
+ async function oldBackground(){
+  if((await ask('superChromeCode'))?.code===code)return false;
+  return (await chrome.storage.local.get({superChromeRestartedFor:''})).superChromeRestartedFor!==code;
+ }
  async function checkDisk(){
   try{
    const m=await (await fetch(chrome.runtime.getURL('manifest.json'),{cache:'no-store'})).json();
-   if(m.version&&m.version!==current){
-    // During a recorded call it waits, and the popup stays as it is: restarting now would stop the recording.
-    const reply=await (async()=>chrome.runtime.sendMessage({type:'superChromeUpdateWaits'}))().catch(()=>null);
-    if(reply?.waiting){copy.hidden=now.hidden=true;status.textContent=`v${m.version} is installed. It starts when your call ends.`;pill('ok',`v${current}`,status.textContent);return true;}
+   if(m.version&&(m.version!==current||await oldBackground())){
+    // During a recorded call or a download it waits, and the popup stays as it is: restarting now would cut it off.
+    const reply=await ask('superChromeUpdateWaits');
+    if(reply?.waiting){copy.hidden=now.hidden=true;status.textContent=`v${m.version} is installed. It starts when your ${reply.what==='download'?'download':'call'} ends.`;pill('ok',`v${current}`,status.textContent);return true;}
     document.body.classList.add('update-only');reload.hidden=false;reload.textContent=`Finish updating to v${m.version}`;copy.hidden=true;now.hidden=true;steps.hidden=true;check.hidden=true;status.textContent='';return true;}
   }catch{}
   return false;
@@ -62,12 +70,12 @@
  function showJob(j){
   if(!j||Date.now()-(j.at||0)>600000){nowStatus.hidden=true;now.disabled=false;now.textContent='Update now';return;}
   nowStatus.hidden=false;nowStatus.textContent=j.message||'';nowStatus.dataset.s=j.state;
-  now.disabled=j.state!=='error';now.textContent={running:'Updating…',done:'Restarting…',waiting:'After your call',current:'Up to date'}[j.state]||'Try again';
+  now.disabled=j.state!=='error';now.textContent={running:'Updating…',done:'Restarting…',waiting:'Waiting',current:'Up to date'}[j.state]||'Try again';
  }
  chrome.storage.local.get('superChromeUpdateJob').then(s=>showJob(s.superChromeUpdateJob)).catch(()=>{});
  chrome.storage.onChanged?.addListener((c,area)=>{if(area==='local'&&c.superChromeUpdateJob)showJob(c.superChromeUpdateJob.newValue);});
  now.onclick=()=>{if(!latest||!newer(latest.version,current))return;showJob({state:'running',message:'Starting the update…',at:Date.now()});chrome.runtime.sendMessage({type:'superChromeUpdateNow'}).catch(()=>showJob({state:'error',message:'Couldn’t start. Use Copy update prompt.',at:Date.now()}));};
- reload.onclick=()=>chrome.runtime.reload();
+ reload.onclick=async()=>{await chrome.storage.local.set({superChromeRestartedFor:code}).catch(()=>{});chrome.runtime.reload();};
  openExt.onclick=e=>{e.preventDefault();chrome.tabs.create({url:`chrome://extensions/?id=${chrome.runtime.id}`});};
  check.onclick=async()=>{if(!box.hidden){box.hidden=true;return;}if(latest&&newer(latest.version,current))box.hidden=false;await refresh(true);if(latest&&newer(latest.version,current))box.hidden=false;};
  document.addEventListener('click',e=>{if(!box.hidden&&!e.target.closest('.updates'))box.hidden=true;});
