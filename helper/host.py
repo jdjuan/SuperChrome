@@ -11,6 +11,17 @@ def explain(text):
 def saved_file(line):
  try:return len(line)<1024 and Path(line).is_absolute() and Path(line).is_file()
  except (OSError,ValueError):return False
+def plays_everywhere(path,ffmpeg):
+ # Already an H.264/AAC MP4: converting it again would only cost time and quality.
+ if path.suffix.lower()!='.mp4':return False
+ probe=Path(ffmpeg).with_name('ffprobe'+Path(ffmpeg).suffix)
+ try:
+  result=subprocess.run([str(probe),'-v','error','-show_entries','stream=codec_type,codec_name,pix_fmt','-of','json',str(path)],capture_output=True,text=True,timeout=60)
+  if result.returncode!=0:return False
+  streams=json.loads(result.stdout).get('streams',[])
+ except (OSError,ValueError,subprocess.SubprocessError):return False
+ video=[s for s in streams if s.get('codec_type')=='video'];audio=[s for s in streams if s.get('codec_type')=='audio']
+ return len(video)==1 and video[0].get('codec_name')=='h264' and video[0].get('pix_fmt') in {'yuv420p','yuvj420p'} and all(a.get('codec_name')=='aac' for a in audio)
 def main():
  header=sys.stdin.buffer.read(4)
  if len(header)!=4:return
@@ -58,6 +69,7 @@ def main():
  if code==0:
   if not outputs:raise ValueError('Download output could not be verified')
   for output in outputs:
+   if plays_everywhere(output,ffmpeg):continue
    send({'message':'Preparing compatible MP4…'})
    converted=output.with_name(output.stem+'.compatible.mp4')
    try:

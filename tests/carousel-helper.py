@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('host','helper/host.py');host=importlib.util.module_from_spec(spec);spec.loader.exec_module(host)
-def exercise(slide=None,count=None,entries=None,poster='',outputs=1):
+def exercise(slide=None,count=None,entries=None,poster='',outputs=1,streams=None):
  with tempfile.TemporaryDirectory() as tmp:
   paths=[Path(tmp)/f'clip{i}.mp4' for i in range(outputs)]
   for path in paths:path.write_bytes(b'original')
@@ -12,6 +12,7 @@ def exercise(slide=None,count=None,entries=None,poster='',outputs=1):
   data=json.dumps(request).encode();sent=[];commands=[];converted=[]
   def run(args,**kwargs):
    if '--dump-single-json' in args:return SimpleNamespace(stdout=json.dumps({'entries':entries}))
+   if 'ffprobe' in args[0]:return SimpleNamespace(returncode=0 if streams else 1,stdout=json.dumps({'streams':streams}))
    converted.append(args);Path(args[-1]).write_bytes(b'compatible');return SimpleNamespace(returncode=0)
   def popen(args,**kwargs):
    commands.append(args);return SimpleNamespace(stdout=iter(str(p)+'\n' for p in paths),wait=lambda:0)
@@ -27,6 +28,12 @@ commands,_,_,error=exercise(3,8,[{'id':'video','thumbnails':[{'url':'https://cdn
 assert commands[0][commands[0].index('--playlist-items')+1]=='1'
 _,converted,sent,error=exercise(outputs=3);assert len(converted)==3 and sent[-1]['ok']
 print('PASS: selected carousel entry, mixed-carousel safety, poster matching, conversion of every output.')
+H264={'codec_type':'video','codec_name':'h264','pix_fmt':'yuv420p'};AAC={'codec_type':'audio','codec_name':'aac'}
+for streams in ([H264,AAC],[H264]):
+ _,converted,sent,error=exercise(streams=streams);assert not converted and sent[-1]['ok'] and not any('Preparing' in m.get('message','') for m in sent)
+for streams in ([{**H264,'codec_name':'vp9'},AAC],[{**H264,'pix_fmt':'yuv420p10le'},AAC],[H264,{**AAC,'codec_name':'opus'}]):
+ _,converted,sent,error=exercise(streams=streams);assert len(converted)==1 and sent[-1]['ok']
+print('PASS: H.264/AAC downloads are kept as they are; other formats are still converted.')
 # A long error line (macOS-blocked PyInstaller yt-dlp) must not crash path detection and must be explained.
 assert host.saved_file('[PYI-2576:ERROR] '+'x'*600) is False and host.saved_file('relative.mp4') is False
 assert 'brew install yt-dlp' in host.explain("[PYI-2576:ERROR] Failed to load Python shared library ... library load disallowed by system policy")
