@@ -78,6 +78,15 @@
   return { ok: true, folder: reply.folder || '' };
  }
  const turnOff = () => chrome.storage.local.set({ meetAgents: false });
+ // Where the folder is on this computer. Turned on with the switch it is known; when it came on by itself, the helper
+ // says it once. Without the helper it stays empty, and the texts describe the place instead.
+ async function folder() {
+  const { meetAgentsFolder = '' } = await chrome.storage.local.get({ meetAgentsFolder: '' });
+  if (meetAgentsFolder || !(await on())) return meetAgentsFolder;
+  const reply = await helper({ action: 'calls-setup', readme: readme() });
+  if (reply.ok && reply.folder) await chrome.storage.local.set({ meetAgentsFolder: reply.folder });
+  return (reply.ok && reply.folder) || '';
+ }
 
  function readme() {
   return `# Calls: what your AI agents and SuperChrome leave each other
@@ -132,5 +141,5 @@ Then do this for me every evening, as a scheduled task if you can create one:
 
 Also prepare a single call whenever I ask, like "prepare my call with Ana".`;
 
- globalThis.SuperChromeCallAgents = { on, turnOn, turnOff, parse, isFor, prepFor, helper, why, readme, prompt, CODE, MAX_QUESTIONS };
+ globalThis.SuperChromeCallAgents = { on, turnOn, turnOff, folder, parse, isFor, prepFor, helper, why, readme, prompt, CODE, MAX_QUESTIONS };
 })();

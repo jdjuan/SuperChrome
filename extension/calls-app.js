@@ -109,11 +109,12 @@
  // Your AI agents (calls-agents.js): what they prepare for your calls, and the transcripts they get.
  const A = globalThis.SuperChromeCallAgents, agents = $('meet-agents'), agentsCopy = $('agents-copy'), agentsFolder = $('agents-folder');
  async function paintAgents() {
-  const on = await A.on(), { meetAgentsFolder = '' } = await chrome.storage.local.get({ meetAgentsFolder: '' });
+  const on = await A.on();
   agents.checked = on; agents.disabled = false; $('agents-more').hidden = !on;
   // The last call that could not be handed over says why, until one goes through.
   const last = on ? (await globalThis.SuperChromeCalls.listCalls().catch(() => [])).find(c => c.handed || c.handError) : null;
-  agentsFolder.textContent = !on ? '' : last?.handError && !last.handed ? 'The last transcript did not get there: ' + last.handError : meetAgentsFolder ? 'Folder: ' + meetAgentsFolder : '';
+  const failed = last?.handError && !last.handed ? 'The last transcript did not get there: ' + last.handError : '', folder = on && !failed ? await A.folder() : '';
+  agentsFolder.textContent = failed || (folder && agents.checked ? 'Folder: ' + folder : '');
  }
  agents.addEventListener('change', async () => {
   const wanted = agents.checked;
@@ -123,8 +124,7 @@
   await paintAgents();
  });
  agentsCopy.addEventListener('click', async () => {
-  const { meetAgentsFolder = '' } = await chrome.storage.local.get({ meetAgentsFolder: '' });
-  try { await navigator.clipboard.writeText(A.prompt(meetAgentsFolder)); say('Copied. Paste it into your AI.', true); } catch { say('Could not copy. Try again.'); }
+  try { await navigator.clipboard.writeText(A.prompt(await A.folder())); say('Copied. Paste it into your AI.', true); } catch { say('Could not copy. Try again.'); }
  });
  paintAgents().catch(() => {});
  language.addEventListener('change', () => chrome.storage.local.set({ meetLanguage: language.value }));

@@ -105,8 +105,7 @@
    agentsText.textContent = reply.ok ? AGENTS_SAY : reply.error;
    return paintAgents();
   }
-  const { meetAgentsFolder = '' } = await chrome.storage.local.get({ meetAgentsFolder: '' });
-  try { await navigator.clipboard.writeText(A.prompt(meetAgentsFolder)); agents.textContent = 'Copied. Paste it into your AI'; } catch { agents.textContent = 'Could not copy. Try again'; }
+  try { await navigator.clipboard.writeText(A.prompt(await A.folder())); agents.textContent = 'Copied. Paste it into your AI'; } catch { agents.textContent = 'Could not copy. Try again'; }
   setTimeout(() => { agents.textContent = COPY; }, 2500);
  });
  paintAgents().catch(() => {});

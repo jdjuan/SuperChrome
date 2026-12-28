@@ -172,6 +172,14 @@ Goal: this second line is only context.
  helperError = 'Specified native messaging host not found.'; assert.match((await A.turnOn()).error, /Set it up once in Download Video/); assert.equal(storage.meetAgents, undefined);
  helperError = ''; helperReply = () => ({ ok: false, error: 'Unknown action' }); assert.match((await A.turnOn()).error, /older version/);
  helperReply = () => ({ ok: true, folder: '/x/private/calls' }); assert.deepEqual(plain(await A.turnOn()), { ok: true, folder: '/x/private/calls' }); assert.equal(storage.meetAgents, true); assert.equal(storage.meetAgentsFolder, '/x/private/calls'); assert.match(native.at(-1).readme, /^# Calls/);
+ // It came on by itself, because the folder was there: the helper says once where it is. Without the helper, or off, it is not known.
+ {
+  delete storage.meetAgents; delete storage.meetAgentsFolder; files['private/calls/README.md'] = '# Calls'; const asked = () => native.filter(m => m.action === 'calls-setup').length, before = asked();
+  helperError = 'Specified native messaging host not found.'; assert.equal(await A.folder(), ''); helperError = '';
+  assert.equal(await A.folder(), '/x/private/calls'); const once = asked(); assert.ok(once > before); assert.equal(await A.folder(), '/x/private/calls'); assert.equal(asked(), once, 'asked once');
+  assert.equal(storage.meetAgents, undefined, 'still on by itself: deleting the folder turns it off');
+  delete storage.meetAgentsFolder; storage.meetAgents = false; assert.equal(await A.folder(), ''); assert.equal(asked(), once, 'off: the helper is left alone');
+ }
 
  // ---- on the call's page ------------------------------------------------------------------------------
  const meetPage = (url = 'https://meet.google.com/' + CODE) => {
