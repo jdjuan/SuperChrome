@@ -147,11 +147,18 @@
 
  // How you answered a suggestion: used, good, good but not for this call, not useful, dismissed, or nothing yet.
  const answerOf = s => [s.used === true && 'used', s.rating === 'good' && 'good', s.rating === 'misfit' && 'good, not here', s.rating === 'bad' && 'not useful', s.moot && 'answered without asking'].filter(Boolean).join(', ') || (s.used === false ? 'dismissed' : '');
+ // Your own questions, when the call was prepared: how many you asked of how many. null without a prep.
+ function yours(call) {
+  const mine = (call.coach?.items || []).filter(i => i.mine && !i.skipped);
+  return mine.length ? { asked: mine.filter(i => i.done).length, total: mine.length } : null;
+ }
  // What Call Coach kept: the kind of call, what the checklist covered, who promised what, and the suggestions shown.
  function coachText(call) {
-  const coach = call.coach || {}, all = coach.items || [], items = all.filter(i => !i.skipped), missed = items.filter(i => !i.done).map(i => i.text), skipped = all.filter(i => i.skipped).map(i => i.text), lines = [];
+  const coach = call.coach || {}, all = (coach.items || []).filter(i => !i.mine), own = (coach.items || []).filter(i => i.mine), items = all.filter(i => !i.skipped), missed = items.filter(i => !i.done).map(i => i.text), skipped = all.filter(i => i.skipped).map(i => i.text), lines = [];
   const spoke = talk(call);
   if (spoke?.share != null) lines.push(`Talk time: you ${spoke.share}% of the call, longest stretch ${clock(spoke.longest * 1000)}, ${questions(call)} questions asked.`);
+  if (coach.prep?.goal) lines.push('Goal, prepared before the call: ' + coach.prep.goal);
+  if (own.length) lines.push('Questions prepared for this call:', ...own.map(i => `- ${i.text} (${i.done ? 'covered' + (i.t != null ? ' at ' + clock(i.t) : '') : 'not covered'})`));
   if (coach.about || coach.purpose) lines.push('About this call: ' + (coach.about || coach.purpose));
   if (all.length) lines.push('Kind of call: ' + coach.type, `Checklist: ${items.length - missed.length} of ${items.length} covered.` + (missed.length ? ' Not covered: ' + missed.join('; ') + '.' : '') + (skipped.length ? ' Not needed in this call: ' + skipped.join('; ') + '.' : ''));
   if (coach.followups?.length) lines.push('Follow-ups:', ...coach.followups.map(f => `- ${f.who}: ${f.what} (${f.when || 'no date'})`));
@@ -210,5 +217,20 @@
   return head + (coach ? '\n\n' + coach : '') + '\n\n' + body.join('\n\n') + '\n';
  }
 
- globalThis.SuperChromeCallText = { talk, questions, linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
+ // A finished call as the file your AI agents get (calls-agents.js): what it was, then the transcript as you download it.
+ const two = n => String(n).padStart(2, '0');
+ function localTime(ms) {
+  const d = new Date(ms), off = -d.getTimezoneOffset(), sign = off < 0 ? '-' : '+';
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}${sign}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`;
+ }
+ const handName = call => `${localTime(call.startedAt).slice(0, 16).replace('T', ' ').replace(':', '')} ${titleOf(call)}`.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120).trim() + '.md';
+ function toFile(call) {
+  const self = selfOf(call), code = String(call.code || ''), zoom = /^\d+$/.test(code);
+  const head = ['---', 'title: ' + titleOf(call), 'start: ' + localTime(call.startedAt), call.endedAt ? 'end: ' + localTime(call.endedAt) : '',
+   code ? 'meeting: ' + (zoom ? 'Zoom ' + code : 'https://meet.google.com/' + code) : '',
+   'user: ' + (self || 'You'), 'people: ' + (peopleOf(call).join(', ') || 'unknown'), 'prepared: ' + (call.coach?.prep ? 'yes' : 'no'), 'call: ' + call.id, '---'].filter(Boolean);
+  return head.join('\n') + '\n\n' + toText(call);
+ }
+
+ globalThis.SuperChromeCallText = { yours, handName, toFile, localTime, talk, questions, linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
 })();

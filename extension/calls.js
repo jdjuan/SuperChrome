@@ -79,10 +79,11 @@
  // Call Coach after the call: what it worked out the call was about (older calls: what you said), the kind of call, what the checklist covered and who promised what.
  function coachSummary(call) {
   const coach = call.coach || {}, items = coach.items || [], followups = coach.followups || [], talk = T.talk(call);
-  if (!items.length && !followups.length && talk?.share == null && !coach.purpose && !coach.about) return null;
+  if (!items.length && !followups.length && talk?.share == null && !coach.purpose && !coach.about && !coach.prep) return null;
   const done = items.filter(i => i.done).length, counted = items.filter(i => !i.skipped).length;
   const box = el('section', { className: 'coach' }, el('h3', {}, 'Call Coach', items.length ? el('span', { className: 'badge', textContent: coach.type }) : null, items.length ? el('span', { className: 'coach-count', textContent: `${done} of ${counted} covered` }) : null));
-  if (coach.about || coach.purpose) box.append(el('p', { className: 'coach-purpose' }, el('b', { textContent: 'About this call: ' }), coach.about || coach.purpose));
+  if (coach.prep?.goal) box.append(el('p', { className: 'coach-purpose' }, el('b', { textContent: 'Goal: ' }), coach.prep.goal));
+  if ((coach.about || coach.purpose) && coach.about !== coach.prep?.goal) box.append(el('p', { className: 'coach-purpose' }, el('b', { textContent: 'About this call: ' }), coach.about || coach.purpose));
   // Talk time, like the meter during the call: your share, your longest stretch without a break, your questions.
   if (talk?.share != null) {
    const asked = T.questions(call);
@@ -158,7 +159,7 @@
    paintRate(); row.append(...buttons, note);
    return row;
   };
-  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: `${KIND[s.kind] || 'Suggestion'}, suggested at ${hour(call.startedAt + s.t)}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null, rating(s));
+  const hint = s => el('div', { className: 'hint-line' }, el('span', { className: 'hint-kind', textContent: s.mine ? `Your question, shown at ${hour(call.startedAt + s.t)}` : `${KIND[s.kind] || 'Suggestion'}, suggested at ${hour(call.startedAt + s.t)}` }), el('strong', { textContent: s.text }), s.why ? el('small', { textContent: s.why }) : null, rating(s));
   // A screenshot is a small picture in the flow; a click opens it full size.
   const picture = shot => {
    if (shot.hint) return hint(shot);

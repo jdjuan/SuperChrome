@@ -78,6 +78,7 @@
    .confirm,.card{width:320px;max-width:100%;padding:13px 14px}
    .box strong{display:block;font-size:13.5px}
    .box p{margin:3px 0 0;font-weight:500;color:var(--sc-muted,#526078)}
+   .box p.yours{margin-top:9px;padding-top:9px;border-top:1px solid var(--track);color:var(--sc-text,#182238)}
    .row{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
    .col .row button{background:var(--sc-button,#edf1f8)}
    .col .row .primary{background:var(--sc-accent,#294cc7);color:var(--sc-surface,#fff)}
@@ -131,11 +132,11 @@
 
   // After-call card, in the same place
   const card = el('div', 'box card'); card.setAttribute('role', 'status');
-  const cardTitle = el('strong'), cardText = el('p'), track = el('div', 'track'), fill = el('i');
+  const cardTitle = el('strong'), cardText = el('p'), cardYours = el('p', 'yours'), track = el('div', 'track'), fill = el('i');
   track.append(fill);
   const view = button('View transcript', '', 'primary'), close = button('Close'), row = el('div', 'row');
   row.append(close, view);
-  card.append(cardTitle, cardText, track, row);
+  cardYours.hidden = true; card.append(cardTitle, cardText, cardYours, track, row);
   bar.hidden = card.hidden = menu.hidden = confirm.hidden = true;
   col.append(bar, menu, confirm, note, card);
   shadow.append(style, col);
@@ -203,7 +204,7 @@
    bar() { return !(recording() || idle()) ? '' : barHidden ? 'hidden' : 'shown'; },
    progress(p) {
     card.dataset.callId = p.callId;
-    card.hidden = false;
+    card.hidden = false; cardYours.hidden = true;
     if (p.status === 'transcribing') {
      cardTitle.textContent = 'Transcribing your call';
      cardText.textContent = p.waiting ? 'Your internet connection dropped. SuperChrome keeps trying.' : p.etaMs > 4000 ? `About ${Math.max(1, Math.round(p.etaMs / 1000 / 10) * 10)} seconds left. You can close this tab; SuperChrome keeps going.` : 'Almost done…';
@@ -211,6 +212,9 @@
     } else if (p.status === 'ready') {
      cardTitle.textContent = 'Transcript ready'; cardText.textContent = p.title || `${site.name} call`;
      track.hidden = true; view.hidden = false;
+     // The questions you prepared, and whether your AI agents have the transcript.
+     const { asked, total } = p.yours || {}, mine = !total ? '' : total === 1 ? (asked ? 'Your question was covered.' : 'Your question is still open.') : asked === total ? `All ${total} of your questions were covered.` : `${asked} of your ${total} questions were covered.`;
+     cardYours.textContent = [mine, p.handed && 'Your AI agents have the transcript.'].filter(Boolean).join(' '); cardYours.hidden = !cardYours.textContent;
     } else if (p.status === 'error') {
      cardTitle.textContent = 'Transcript needs attention'; cardText.textContent = p.error || 'Part of the call could not be transcribed.';
      track.hidden = true; view.hidden = false;

@@ -54,6 +54,27 @@
   };
  }
 
+ // ---- what you share: "monitor" (your whole screen), "window" or "browser" (a tab) while it is on, so Call Coach can
+ // step aside when others would read it (meet-coach.js). Only the kind of surface is noted, never what is on it.
+ const Devices = window.MediaDevices?.prototype, share = Devices?.getDisplayMedia, sharedTracks = new Set();
+ let sharedTimer = 0;
+ function noteShared() {
+  for (const track of sharedTracks) if (track.readyState !== 'live') sharedTracks.delete(track);
+  const surfaces = [...sharedTracks].map(track => { try { return track.getSettings().displaySurface || 'monitor'; } catch { return 'monitor'; } });
+  const surface = ['monitor', 'window', 'browser'].find(kind => surfaces.includes(kind)) || '';
+  if (surface) document.documentElement.dataset.superchromeSharing = surface; else delete document.documentElement.dataset.superchromeSharing;
+  if (!sharedTracks.size) { clearInterval(sharedTimer); sharedTimer = 0; }
+ }
+ if (share) Devices.getDisplayMedia = async function () {
+  const stream = await share.apply(this, arguments);
+  try {
+   for (const track of stream.getVideoTracks()) { sharedTracks.add(track); track.addEventListener('ended', noteShared); }
+   noteShared();
+   sharedTimer ||= setInterval(noteShared, 1000); // the call stopping it itself fires no event
+  } catch { /* never get in Meet's way */ }
+  return stream;
+ };
+
  // ---- what arrives: every remote audio track of every call connection
  const Native = window.RTCPeerConnection;
  if (typeof Native === 'function') {

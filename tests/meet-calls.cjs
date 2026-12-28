@@ -78,7 +78,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
  let answer = () => said(['speaker_0', 0, 'Hola.']);
  const context = {
   console, Blob, atob, btoa, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, crypto: { randomUUID: () => 'call-1' },
-  importScripts: () => { context.SuperChromeCalls = store; context.SuperChromeCallText = T; vm.runInContext(read('calls-playbooks.js'), context); vm.runInContext(read('calls-suggest.js'), context); },
+  importScripts: () => { context.SuperChromeCalls = store; context.SuperChromeCallText = T; vm.runInContext(read('calls-playbooks.js'), context); vm.runInContext(read('calls-suggest.js'), context); vm.runInContext(read('calls-agents.js'), context); },
   fetch: async (url, options) => {
    if (String(url).startsWith('chrome-extension://')) return { ok: false, text: async () => '' }; // no private playbooks file
    if (String(url).endsWith('/v1/chat/completions')) { chats.push({ url, body: JSON.parse(options.body) }); return { ok: true, json: async () => ({ choices: [{ message: { content: chatAnswer } }] }) }; }
@@ -167,7 +167,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   const done = db.calls.get('call-1'), sent = requests.length;
   db.calls.set('call-1', { ...done, status: 'transcribing', final: false, turns: [] });
   const silent = { addListener: () => {} }, restarted = { ...context, chrome: { ...context.chrome, runtime: { ...context.chrome.runtime, onMessage: silent }, tabs: { ...context.chrome.tabs, onRemoved: silent } } };
-  restarted.importScripts = () => { restarted.SuperChromeCalls = store; restarted.SuperChromeCallText = T; vm.runInContext(read('calls-playbooks.js'), restarted); vm.runInContext(read('calls-suggest.js'), restarted); };
+  restarted.importScripts = () => { restarted.SuperChromeCalls = store; restarted.SuperChromeCallText = T; vm.runInContext(read('calls-playbooks.js'), restarted); vm.runInContext(read('calls-suggest.js'), restarted); vm.runInContext(read('calls-agents.js'), restarted); };
   vm.createContext(restarted); vm.runInContext(read('calls-background.js'), restarted); await settle(60);
   assert.equal(db.calls.get('call-1').status, 'ready'); assert.equal(db.calls.get('call-1').final, true); assert.equal(requests.length, sent + 1, 'the whole call is sent once');
  }
@@ -510,7 +510,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   runtime: { getURL: p => 'chrome-extension://id/' + p, onMessage: { addListener: () => {} }, sendMessage: async m => (popupSent.push(m.type), m.type === 'callsList') ? { calls: sampleCalls } : {} }
  };
  window.fetch = async () => ({ ok: false, text: async () => '' }); // no private playbooks file
- window.eval(read('tabs.js')); window.eval(read('meet-popup.js'));
+ window.eval(read('tabs.js')); window.eval(read('calls-agents.js')); window.eval(read('meet-popup.js'));
  await settle(10);
  const d = window.document;
  assert.equal(d.querySelector('[role=tab][aria-selected=true]').id, 'meet-tab', 'Meet pages open the Google Meet panel');
@@ -543,7 +543,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    windows: { getCurrent: async () => ({ id: 5 }) }, sidePanel: { open: async o => { pageSent.push({ type: 'sidePanel', ...o }); } }
   };
   page.fetch = async (url, o) => { if (String(url).includes('private/')) return { ok: false, text: async () => '' }; checked = url; const ok = o.headers.authorization === 'Bearer vck_good'; return { ok, status: ok ? 200 : 401, json: async () => ({ error: { message: 'Invalid API key' } }) }; };
-  for (const file of ['calls-transcribe.js', 'calls-playbooks.js', 'calls.js', 'calls-app.js']) page.eval(read(file));
+  for (const file of ['calls-transcribe.js', 'calls-playbooks.js', 'calls-agents.js', 'calls.js', 'calls-app.js']) page.eval(read(file));
   await settle(20);
   const pd = page.document, $ = id => pd.getElementById(id);
   // Setup: one step, the key. Playbooks are optional.

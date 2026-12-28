@@ -17,6 +17,8 @@
  // A checklist is not a script: it lists points that often matter in that kind of call, suggested only when the
  // conversation shows one is needed.
  const GENERIC = 'Any call';
+ // The stage of the questions you or your agents prepared for one call (calls-agents.js): they come before the checklist.
+ const YOURS = 'Your questions';
  const BUILTIN = `## Playbook: Any call
 Use when: no other playbook matches the call: most calls, which have a goal but no fixed structure.
 Talk share: 15-70
@@ -155,12 +157,13 @@ documents will be sent.
 
  // The checklist of a call. Items already ticked keep their tick when the playbook changes and the item is in both.
  // An item: { id, stage, text, done, by: 'ai' | 'you', t: when, skipped: you said it is not needed in this call,
- // rejected: you removed a tick the AI had set }. The last two are what the ticking learns from afterwards.
+ // rejected: you removed a tick the AI had set, mine: one of your own questions, prepared for this call }. skipped and
+ // rejected are what the ticking learns from afterwards.
  function checklist(type, previous = []) {
   const before = new Map(previous.map(item => [norm(item.text), item]));
   return (type?.items || []).slice(0, 40).map((item, i) => {
    const old = before.get(norm(item.text));
-   return { id: 'c' + (i + 1), stage: item.stage, text: item.text, done: !!old?.done, ...(old?.by && { by: old.by }), ...(old?.t != null && { t: old.t }), ...(old?.skipped && { skipped: true }), ...(old?.rejected && { rejected: true }) };
+   return { id: 'c' + (i + 1), stage: item.stage, text: item.text, ...(item.mine && { mine: true }), done: !!old?.done, ...(old?.by && { by: old.by }), ...(old?.t != null && { t: old.t }), ...(old?.skipped && { skipped: true }), ...(old?.rejected && { rejected: true }) };
   });
  }
 
@@ -208,5 +211,5 @@ ${example}
 ${String(current).trim() ? `\nThese are the playbooks I already have. Keep what is good, improve them with what you learn from me, and give me back the complete set:\n\n${String(current).trim()}\n` : ''}`;
  }
 
- globalThis.SuperChromePlaybooks = { GENERIC, BUILTIN, TALK, talkRange, parse, library, lessons, find, generic, guess, checklist, forModel, prompt, norm };
+ globalThis.SuperChromePlaybooks = { GENERIC, YOURS, BUILTIN, TALK, talkRange, parse, library, lessons, find, generic, guess, checklist, forModel, prompt, norm };
 })();

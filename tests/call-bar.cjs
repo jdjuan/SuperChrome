@@ -9,6 +9,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  let shadow = null, skipped = false, updated = false, inCall = true, mode = '', left = 0, changed = () => {}, coachHidden = null, askOpen = false, onMessage;
  const attach = w.Element.prototype.attachShadow;
  w.Element.prototype.attachShadow = function (o) { return (shadow = attach.call(this, o)); };
+ let lastCall = '';
  const sent = [], node = () => ({ connect() {}, disconnect() {}, gain: { value: 1 }, stream: {}, getFloatTimeDomainData() {} });
  Object.assign(w, {
   matchMedia: () => ({ matches: false }),
@@ -21,7 +22,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
    if (updated) throw new Error('Extension context invalidated.');
    sent.push(m);
    if (m.type === 'meetSkip') skipped = !m.undo;
-   cb?.(m.type === 'meetStart' ? (skipped ? { ok: false, skipped: true } : { ok: true, callId: 'c' + sent.length, seg: 0, session: 0, offsetMs: 0 }) : { ok: true });
+   cb?.(m.type === 'meetStart' ? (skipped ? { ok: false, skipped: true } : { ok: true, callId: lastCall = 'c' + sent.length, seg: 0, session: 0, offsetMs: 0 }) : { ok: true });
   } }, storage: { local: { get: async d => ({ ...d, meetRecord: true }) }, onChanged: { addListener() {} } } }
  });
  Object.defineProperty(w.navigator, 'mediaDevices', { value: { getUserMedia: async () => { throw new Error('none'); } } });
@@ -58,6 +59,12 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
  await until(() => sent.filter(m => m.type === 'meetStart').length > starts && /^\d+:\d\d$/.test($('.time').textContent), 'it records again');
  assert.equal(sent.filter(m => m.type === 'meetSkip').at(-1).undo, true); assert.ok(!$('.ask').disabled);
  inCall = false; await until(() => sent.some(m => m.type === 'meetEnd'), 'the call ends'); await wait(50); assert.ok(!shown($('.bar')), 'the bar goes with the call');
+ // After it: the questions you prepared, and whether your AI agents have the transcript. Neither, and the line is not there.
+ const card = extra => { onMessage({ type: 'meetProgress', callId: lastCall, status: 'ready', title: 'Ana', ...extra }, null, () => {}); return shown($('.yours')) ? $('.yours').textContent : ''; };
+ assert.equal(card({}), ''); assert.ok(shown($('.card')) && shown(byText('View transcript')));
+ assert.equal(card({ yours: { asked: 2, total: 3 }, handed: true }), '2 of your 3 questions were covered. Your AI agents have the transcript.');
+ assert.equal(card({ yours: { asked: 3, total: 3 } }), 'All 3 of your questions were covered.'); assert.equal(card({ yours: { asked: 0, total: 1 } }), 'Your question is still open.'); assert.equal(card({ yours: { asked: 1, total: 1 } }), 'Your question was covered.');
+ assert.equal(card({ handed: true }), 'Your AI agents have the transcript.');
  console.log('Call bar checks passed');
  process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });

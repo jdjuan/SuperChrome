@@ -93,6 +93,24 @@
  }
  for (const [button, what] of [[freeze, 'freeze'], [loop, 'loop'], [live, 'live']]) button.addEventListener('click', async () => { await showFreeze(what); setTimeout(showFreeze, 300); });
 
+ // Calls with my AI agents (calls-agents.js): one button, to turn it on or to copy the text that sets an AI up. The
+ // switch to turn it off is with the other call settings, on the Calls page.
+ const agents = $('meet-agents'), agentsText = $('meet-agents-text'), A = globalThis.SuperChromeCallAgents, AGENTS_SAY = agentsText.textContent, COPY = 'Copy the instructions for my AI';
+ let agentsOn = false;
+ async function paintAgents() { agentsOn = await A.on(); agents.disabled = false; agents.textContent = agentsOn ? COPY : 'Turn on'; }
+ agents.addEventListener('click', async () => {
+  if (!agentsOn) {
+   agents.disabled = true; agents.textContent = 'Setting up…';
+   const reply = await A.turnOn();
+   agentsText.textContent = reply.ok ? AGENTS_SAY : reply.error;
+   return paintAgents();
+  }
+  const { meetAgentsFolder = '' } = await chrome.storage.local.get({ meetAgentsFolder: '' });
+  try { await navigator.clipboard.writeText(A.prompt(meetAgentsFolder)); agents.textContent = 'Copied. Paste it into your AI'; } catch { agents.textContent = 'Could not copy. Try again'; }
+  setTimeout(() => { agents.textContent = COPY; }, 2500);
+ });
+ paintAgents().catch(() => {});
+
  const PILL = { recording: ['Recording', 'rec'], transcribing: ['Transcribing', ''], error: ['Needs attention', 'error'] };
  function showCalls(calls) {
   list.textContent = '';

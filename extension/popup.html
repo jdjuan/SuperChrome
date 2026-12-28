@@ -129,6 +129,10 @@
 <strong>Freeze or loop my video</strong><p id="meet-freeze-text">In a Google Meet call, Freeze shows everyone a still of you. Loop records 10 seconds of you and repeats them. Your microphone is not changed.</p>
 <div><button id="meet-freeze" type="button" disabled>Freeze</button><button id="meet-loop" type="button" disabled>Loop</button><button id="meet-live" class="live" type="button" hidden>Go live</button></div>
 </div>
+<div class="card meet-freeze">
+<strong>Calls with my AI agents</strong><p id="meet-agents-text" aria-live="polite">Your AI leaves a goal and a few questions for a call. You see them before you join, and the questions come up while you talk. After the call it gets the transcript. The files stay in a folder on this computer.</p>
+<div><button id="meet-agents" type="button" disabled>Turn on</button></div>
+</div>
 <div class="meet-transcripts">
 <h3 class="sec-h">Latest calls <span id="meet-calls-count"></span></h3>
 <ul id="meet-calls" class="card" aria-label="Latest calls"></ul>
@@ -194,7 +198,7 @@
 <script src="labs-popup.js"></script>
 <script src="linkedin-dark-popup.js"></script>
 <script src="gmail-popup.js"></script>
-<script src="meet-popup.js"></script>
+<script src="calls-agents.js"></script><script src="meet-popup.js"></script>
 <script src="updates.js"></script>
 <script src="update-alert-popup.js"></script>
 <script src="youtube-focus-popup.js"></script>

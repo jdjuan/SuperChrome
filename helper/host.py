@@ -26,8 +26,10 @@ def main():
  header=sys.stdin.buffer.read(4)
  if len(header)!=4:return
  size=struct.unpack('@I',header)[0]
- if size>16384:raise ValueError('Message too large')
+ if size>8000000:raise ValueError('Message too large')
  request=json.loads(sys.stdin.buffer.read(size))
+ # Only a call's transcript is long.
+ if size>16384 and request.get('action') not in {'calls-save','calls-setup'}:raise ValueError('Message too large')
  if request.get('action')=='ping':
   missing=[tool for tool in ['yt-dlp','ffmpeg'] if not shutil.which(tool)]
   if missing:send({'ok':False,'error':'Missing: '+', '.join(missing)});return
@@ -37,6 +39,7 @@ def main():
   except Exception as e:send({'ok':False,'error':explain(str(e))});return
   send({'ok':True});return
  if request.get('action')=='update':update();return
+ if request.get('action') in {'calls-setup','calls-save','calls-forget'}:calls(request);return
  if request.get('action')!='download':raise ValueError('Unknown action')
  url=request.get('url',''); parsed=urlsplit(url)
  if parsed.scheme!='https' or parsed.hostname not in {'youtube.com','www.youtube.com','m.youtube.com','youtu.be','instagram.com','www.instagram.com','x.com','www.x.com','twitter.com','www.twitter.com','mobile.twitter.com'} or parsed.username or parsed.password:raise ValueError('Unsupported URL')
@@ -84,6 +87,35 @@ def main():
    finally:
     converted.unlink(missing_ok=True)
  send({'ok':code==0,'message':('Saved to '+str(folder)+(' in its original format; converting it did not work.' if kept else '')) if code==0 else 'Download failed. '+explain('\n'.join(tail))})
+# ---- Calls for the user's AI agents ----------------------------------------------------------------
+# SuperChrome's Call Coach and AI agents share private/calls inside the extension's own folder (extension/calls-agents.js):
+# this writes finished calls to its inbox, as text, and nothing anywhere else.
+def calls_folder():
+ folders=extension_folders(caller_id())
+ if not folders:raise ValueError('Could not find the SuperChrome folder. Copy the helper setup prompt in Download Video once more; it tells the helper where SuperChrome lives.')
+ if len(folders)>1:raise ValueError('SuperChrome is loaded from more than one folder ('+', '.join(map(str,folders))+').')
+ folder=folders[0]
+ for part in ['private','calls']:
+  folder=folder/part
+  if folder.is_symlink():raise ValueError(f'{folder} is a link. Nothing was written.')
+ return folder
+def call_file(folder,name):
+ # A plain file name like "2026-12-28 1000 Ana.md": never a path, a hidden file or another kind of file.
+ if not isinstance(name,str) or not 4<=len(name)<=140 or not name.endswith('.md') or name!=name.strip() or name.startswith('.') or re.search(r'[\\/:*?"<>|\x00-\x1f]',name):raise ValueError('Invalid file name')
+ inbox=folder/'inbox'
+ if inbox.is_symlink() or (inbox/name).is_symlink():raise ValueError(f'{inbox} is a link. Nothing was written.')
+ return inbox/name
+def calls(request):
+ folder=calls_folder();action=request['action']
+ if action=='calls-setup':
+  for part in ['prep','inbox']:(folder/part).mkdir(parents=True,exist_ok=True)
+  write_atomic(folder/'README.md',str(request.get('readme') or '').encode())
+  send({'ok':True,'folder':str(folder)});return
+ target=call_file(folder,request.get('name'))
+ if action=='calls-forget':target.unlink(missing_ok=True);send({'ok':True});return
+ text=request.get('text')
+ if not isinstance(text,str) or not text.strip():raise ValueError('Empty call')
+ write_atomic(target,text.encode());send({'ok':True,'path':str(target)})
 # ---- One-click SuperChrome updates ----------------------------------------------------------------
 # Only the latest public GitHub release is installed, verified against its SHA256SUMS.txt. The folder
 # comes from the browser's own record of where the unpacked extension that called us is loaded from.

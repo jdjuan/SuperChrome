@@ -1,4 +1,4 @@
-importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'calls-suggest.js');
+importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'calls-suggest.js', 'calls-agents.js');
 (() => {
  // Google Meet call recorder, background side. meet-recorder.js sends 30-second audio pieces of the
  // call (your microphone and everyone else mixed) in two recordings:
@@ -6,7 +6,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  //  - "full": one continuous recording per session. When the call ends it is transcribed in one request,
  //    which keeps the speakers consistent from start to end (diarization). That becomes the transcript.
  // Transcription: Vercel AI Gateway with ElevenLabs Scribe v2, called straight from this browser.
- const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText, G = globalThis.SuperChromeCallSuggest, P = globalThis.SuperChromePlaybooks;
+ const S = globalThis.SuperChromeCalls, T = globalThis.SuperChromeCallText, G = globalThis.SuperChromeCallSuggest, P = globalThis.SuperChromePlaybooks, A = globalThis.SuperChromeCallAgents;
  const GATEWAY = 'https://ai-gateway.vercel.sh/v4/ai/transcription-model', MODEL = 'elevenlabs/scribe-v2';
  const MIN_VOICE_MS = 1500; // a part with less speech than this is silence and is never sent
  const STALE_MS = 3 * 60 * 1000; // no audio for this long while "recording" means the tab went away
@@ -105,7 +105,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  }
  function announce(call) {
   badge();
-  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: T.titleOf(call), error: call.error || '', ...progressOf(call) };
+  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: T.titleOf(call), error: call.error || '', yours: T.yours(call), handed: !!call.handed, ...progressOf(call) };
   if (call.tabId != null) chrome.tabs.sendMessage(call.tabId, message)?.catch?.(() => {}); // the Meet tab may be gone
   chrome.runtime.sendMessage(message)?.catch?.(() => {}); // an open popup or Calls page
  }
@@ -201,7 +201,38 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    if (self) await chrome.storage.local.set({ meetSelfName: self });
    if (updated) await notify(updated);
    if (final) await dropLiveAudio(callId).catch(() => {});
+   if (final) handOver(callId).catch(() => {}); // never holds up the next call
   });
+ }
+
+ // ---- your AI agents: each finished call goes to private/calls/inbox as text, for an agent to file (calls-agents.js) --
+ // Only calls from the day this was turned on: older ones stay where they are.
+ async function handingSince() {
+  if (!(await A.on())) return Infinity;
+  const { meetAgentsSince = 0 } = await chrome.storage.local.get({ meetAgentsSince: 0 });
+  if (meetAgentsSince) return meetAgentsSince;
+  const today = new Date().setHours(0, 0, 0, 0);
+  await chrome.storage.local.set({ meetAgentsSince: today });
+  return today;
+ }
+ const waitsForAgents = (call, since) => call?.status === 'ready' && call.final && !call.handed && call.startedAt >= since && !!call.turns?.length;
+ const handing = new Set();
+ async function handOver(callId) {
+  if (handing.has(callId)) return false;
+  handing.add(callId);
+  try {
+   const call = await S.get('calls', callId);
+   if (!waitsForAgents(call, await handingSince())) return false;
+   const name = T.handName(call), reply = await A.helper({ action: 'calls-save', name, text: T.toFile(call) });
+   // The reason stays with the call, so Settings can say what is wrong. It is tried again when the browser starts.
+   const kept = await updateCall(callId, c => (c.status !== 'ready' ? {} : reply.ok ? { handed: name, handError: '' } : { handError: A.why(reply.error) }));
+   return !!(reply.ok && kept);
+  } finally { handing.delete(callId); }
+ }
+ async function handOverAll() {
+  const since = await handingSince();
+  if (since === Infinity) return;
+  for (const call of (await S.listCalls()).reverse()) if (waitsForAgents(call, since)) await handOver(call.id);
  }
 
  // The live parts are the same sound as the full recording, kept apart so the call can be read while it goes on. Once
@@ -279,12 +310,20 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   type: type.name, source, items: P.checklist(type, previous?.items), followups: previous?.followups || [],
   plannedMin: previous?.lengthSet ? previous.plannedMin : type.minutes || 0, ...(previous?.lengthSet && { lengthSet: true }), ...(previous?.about && { about: previous.about })
  });
+ // A call your AI agents prepared: its goal is what the call is for, your questions come before any checklist, and the
+ // kind of call is the one the prep names, never a guess from the title. previous keeps what was already ticked.
+ function prepared(prep, types, previous) {
+  const kind = P.find(types, prep.kind) || P.generic(types);
+  const coach = coachFor({ ...kind, minutes: prep.minutes || kind.minutes, items: [...prep.questions.map(text => ({ stage: P.YOURS, text, mine: true })), ...kind.items] }, 'prep', previous);
+  return { ...coach, about: prep.goal || coach.about || '', prep };
+ }
+ const rangeOf = (coach, types) => coach?.prep?.talk || P.talkRange(P.find(types, coach?.type));
  // What the Meet tab draws: the suggestion on show, the talk time nudge and the last question asked about the call.
  async function coachState(call, types) {
   const { meetSuggest, meetTalk, meetAsk } = await chrome.storage.local.get({ meetSuggest: true, meetTalk: true, meetAsk: true });
   const coach = call.coach || coachFor(P.generic(types), 'default'), all = call.suggestions || [], last = all.length - 1;
   // Talk time: a nudge when your share is outside what fits this kind of call.
-  const range = P.talkRange(P.find(types, coach.type)), stats = meetTalk !== false ? T.talk(call) : null;
+  const range = rangeOf(coach, types), stats = meetTalk !== false ? T.talk(call) : null;
   return {
    cues: meetSuggest !== false, ask: meetAsk !== false, talk: meetTalk !== false ? { ...(stats || {}), range, cue: G.talkCue(stats, range) } : null,
    answer: meetAsk !== false ? (call.asks || []).at(-1) || null : null,
@@ -307,6 +346,9 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    if (meetSuggest === false || !aiKeys.gateway || !call || call.status !== 'recording') return;
    const { types, lessons } = await library();
    if (!call.coach) call = (await updateCall(callId, c => (c.coach ? {} : { coach: coachFor(P.generic(types), 'default') }))) || call; // a call from before Call Coach
+   // The prep is read again at every check: a question an agent adds during the call counts, and so does a late prep.
+   const prep = await A.prepFor(call.code, call.startedAt);
+   if (prep && JSON.stringify(prep) !== JSON.stringify(call.coach.prep)) call = (await updateCall(callId, c => ({ coach: prepared(prep, types, c.coach), playbook: P.find(types, prep.kind)?.name || P.generic(types).name }))) || call;
    if (meetSelfName && !call.selfName) call = { ...call, selfName: meetSelfName };
    const { total, ready } = G.due(call);
    // Parts come every 30 seconds, the check at most once a minute (it reads the whole call each time).
@@ -320,11 +362,12 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    try {
     const response = await fetch('https://ai-gateway.vercel.sh/v1/chat/completions', {
      method: 'POST', headers: { authorization: 'Bearer ' + aiKeys.gateway, 'content-type': 'application/json' },
-     body: JSON.stringify(G.request(call, T, { playbooks: P.forModel(types), names: types.map(t => t.name), generic: P.generic(types).name, wantType, lessons, history, talk: P.talkRange(P.find(types, seen)) }))
+     body: JSON.stringify(G.request(call, T, { playbooks: P.forModel(call.coach.prep ? types.filter(t => t.name === seen) : types), names: types.map(t => t.name), generic: P.generic(types).name, wantType, lessons, history, talk: rangeOf(call.coach, types) }))
     });
-    if (!response.ok) return; // a missed check is fine; the next one comes in a minute
-    answer = (await response.json())?.choices?.[0]?.message?.content;
-   } catch { return; }
+    if (response.ok) answer = (await response.json())?.choices?.[0]?.message?.content;
+   } catch { /* offline: handled below */ }
+   // A missed check is fine, the next one comes in a minute. Your own questions still come up without the AI.
+   if (answer == null) return void await pushCoach(await updateCall(callId, c => overdue(c)), types);
    const { show, urgent, type, covered, followups, asked, answered, about } = G.parse(answer, call);
    // The suggestion the model read as on screen: asked by you, it leaves the screen as used; answered by the other
    // person first, it leaves without counting as used. One that had already expired or been closed is left alone.
@@ -340,14 +383,25 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     if (about) coach = { ...coach, about };
     if (picked && P.norm(picked.name) !== P.norm(P.generic(types).name) && (coach.source === 'default' || coach.source === 'ai') && P.norm(picked.name) !== P.norm(coach.type)) coach = coachFor(picked, 'ai', coach);
     let suggestions = c.suggestions || [];
-    const open = suggestions[onScreen];
-    if ((asked || answered) && open && onScreen === suggestions.length - 1 && open.used == null && open.rating == null && !open.moot) suggestions = suggestions.map((s, i) => (i === onScreen ? (asked ? { ...s, used: true, by: 'ai', at: t } : { ...s, moot: true, at: t }) : s));
-    shown = !!show && G.paced({ ...c, suggestions }, urgent, t);
+    const open = suggestions[onScreen], waiting = !!open && onScreen === suggestions.length - 1 && open.used == null && open.rating == null && !open.moot;
+    // One of your own questions, asked or answered: ticked on the list too. Ticked there, it leaves the screen.
+    const same = i => open?.mine && i.mine && P.norm(i.text) === P.norm(open.text);
+    if (waiting && (asked || answered)) coach = { ...coach, items: coach.items.map(i => (same(i) && !i.done ? { ...i, done: true, by: 'ai', t } : i)) };
+    const covers = waiting && coach.items.some(i => same(i) && i.done);
+    if (waiting && (asked || answered || covers)) suggestions = suggestions.map((s, i) => (i === onScreen ? (asked ? { ...s, used: true, by: 'ai', at: t } : { ...s, moot: true, at: t }) : s));
+    // Hidden (you share your screen, or hid the bar): nothing new comes up where you would not see it.
+    shown = !!show && !c.coachHidden && G.paced({ ...c, suggestions }, urgent, t);
     if (shown) suggestions = [...suggestions, { t, ...show, ...(urgent && { urgent: true }) }];
-    return { suggestWords: total, suggestedAt: checkedAt, coach, playbook: coach.type, ...(suggestions !== c.suggestions && { suggestions }) };
+    const next = { ...c, coach, suggestions }, late = shown ? {} : overdue(next);
+    return { suggestWords: total, suggestedAt: checkedAt, coach, playbook: coach.type, ...(suggestions !== c.suggestions && { suggestions }), ...late };
    });
    await pushCoach(updated, types);
   } finally { suggesting.delete(callId); }
+ }
+ // One of your own questions that has not come up by itself late in the call: it shows now.
+ function overdue(call) {
+  const t = Date.now() - call.startedAt, show = call.coachHidden || G.visible(call) ? null : G.overdue(call, t);
+  return show && G.paced(call, false, t) ? { suggestions: [...(call.suggestions || []), { t, ...show }] } : {};
  }
  // Your answer to a suggestion: used it, rated good, good but not for this call ('misfit') or not useful, an optional
  // note. null clears a field.
@@ -359,11 +413,14 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   if ('note' in message) { const note = String(message.note || '').trim().slice(0, 300); if (note) next.note = note; else delete next.note; }
   return next;
  }
- // What you do on the call: close a suggestion ('cue', used: false). Kept with the call; the AI reads it.
+ // What you do on the call: close a suggestion ('cue', used: false), kept with the call for the AI to read. 'hidden' is
+ // the page saying that Call Coach is out of sight.
  async function coachSet(message) {
   const types = await playbooks();
   const updated = await updateCall(message.callId, c => {
-   if (c.status !== 'recording' || message.action !== 'cue') return {};
+   if (c.status !== 'recording') return {};
+   if (message.action === 'hidden') return { coachHidden: !!message.value };
+   if (message.action !== 'cue') return {};
    return { suggestions: (c.suggestions || []).map((s, i) => (i === message.i ? rated(s, message) : s)) };
   });
   await pushCoach(updated, types);
@@ -495,12 +552,14 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     const seg = Math.max(-1, ...all.filter(p => p.track === 'part').map(p => p.seg)) + 1;
     const session = Math.max(-1, ...all.filter(p => p.track === 'full').map(p => p.seg)) + 1;
     end(previous.id).catch(() => {}); // closes off parts that never got their last piece; queued before the update below
-    const resumed = await updateCall(previous.id, () => ({ status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1 }));
+    const resumed = await updateCall(previous.id, () => ({ status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1, coachHidden: false, handed: '' }));
     if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true };
    }
    sweep().catch(() => {});
-   // Call Coach starts with the kind of call its title points to, or none: the AI guesses it from the conversation.
-   const types = await playbooks(), hinted = P.guess(types, message.title), coach = coachFor(hinted || P.generic(types), hinted ? 'title' : 'default');
+   // Call Coach starts with what your agents prepared for this call. Without a prep, with the kind of call its title
+   // points to, or none: the AI guesses it from the conversation.
+   const types = await playbooks(), prep = await A.prepFor(code), hinted = P.guess(types, message.title);
+   const coach = prep ? prepared(prep, types) : coachFor(hinted || P.generic(types), hinted ? 'title' : 'default');
    const call = { id: crypto.randomUUID(), title: String(message.title || '').slice(0, 200), code, tabId: sender.tab?.id, startedAt: Date.now(), status: 'recording', micSeconds: [], coach, playbook: coach.type, ...(meetSelfName && { selfName: String(meetSelfName) }) };
    await S.put('calls', call);
    announce(call);
@@ -519,6 +578,11 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   async meetPiece(message) { await piece(message); return { ok: true }; },
   async meetShot(message, sender) { return shot(message, sender); },
   async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
+  // The page where you join a call asks what is prepared for it.
+  async meetPrep(message) {
+   const prep = await A.prepFor(String(message.code || ''));
+   return { ok: true, prep: prep && { title: prep.title, goal: prep.goal, questions: prep.questions, remember: prep.remember } };
+  },
   async meetCoachGet(message) { const call = await S.get('calls', message.callId); return call ? { ok: true, state: await coachState(call, await playbooks()) } : { ok: false }; },
   async meetCoachSet(message) { return coachSet(message); },
   async meetCoachAsk(message) { return message.close ? coachAskClose(message) : coachAsk(message); },
@@ -556,7 +620,13 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    process(call.id);
    return { ok: true };
   },
-  async callDelete(message) { await S.removeCall(message.callId); badge(); return { ok: true }; }
+  // Deleted for good: also the copy still waiting in the agents' inbox. What an agent already filed is not touched.
+  async callDelete(message) {
+   const call = await S.get('calls', message.callId);
+   await S.removeCall(message.callId); badge();
+   if (call?.handed) await A.helper({ action: 'calls-forget', name: call.handed });
+   return { ok: true };
+  }
  };
 
  chrome.runtime.onMessage.addListener((message, sender, respond) => {
@@ -573,13 +643,16 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   chrome.tabs.create({ url: chrome.runtime.getURL('calls.html#' + id.slice(5)) });
   chrome.notifications.clear(id);
  });
- chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); });
+ chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); handOverAll().catch(() => {}); });
  chrome.runtime.onInstalled?.addListener(async () => {
   sweep().catch(() => {}); // a transcript cut short by an update goes on
   for (const call of await S.listCalls()) await dropLiveAudio(call.id).catch(() => {}); // calls from before 3.57.0
+  handOverAll().catch(() => {});
  });
+ // The switch turned on: today's calls go to the inbox at once.
+ chrome.storage.onChanged?.addListener((changes, area) => { if (area === 'local' && changes.meetAgents?.newValue === true) handOverAll().catch(() => {}); });
  badge();
  // A transcript cut short because the browser stopped this background goes on by itself, without opening the popup.
  S.listCalls().then(calls => { for (const call of calls) if (call.status === 'transcribing') process(call.id); }).catch(() => {});
- globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState, dropLiveAudio };
+ globalThis.SuperChromeCallsBackground = { badge, handlers, process, end, sweep, progressOf, saveShots, folderOf, suggest, playbooks, coachState, dropLiveAudio, handOver, handOverAll };
 })();

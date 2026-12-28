@@ -8,10 +8,12 @@
  //    and Call Coach learns from them across calls.
  //  - Ask: a field to ask the AI about the call ("what did she say about the budget?"), answered from the transcript
  //    so far. Only the last answer shows; every question and answer stays with the call.
+ //    A question you or your agents prepared for this call (calls-agents.js) shows the same way, marked "Your question".
  // You never say what a call is about or pick a kind of call: the AI guesses both from the title, the conversation
- // and your recent calls. Hiding the recording bar hides this too. The background sends the state after every change.
+ // and your recent calls. Hiding the recording bar hides this too, and so does sharing your whole screen or a window:
+ // what it says is only for you. The background sends the state after every change.
  const CUE_MS = 3 * 60 * 1000, TALK_CUE_MS = 2 * 60 * 1000, TALK_GAP_MS = 10 * 60 * 1000;
- const ICON = { close: 'M6 6l12 12M18 6L6 18', send: 'M12 19V5M6 11l6-6 6 6' };
+ const ICON = { close: 'M6 6l12 12M18 6L6 18', send: 'M12 19V5M6 11l6-6 6 6', flag: 'M6 21V4M6 4h12l-2.5 4L18 12H6' };
  const CSS = `
   :host{--wash:#e7eefc;--line:#d6deeb;--warn:#8a5300;--warnwash:#fff1d6;--q:#edf1f8;--shadow:0 12px 36px #0f1b3333}
   :host([data-superchrome-theme=dark]){--wash:#2a3d61;--line:#3b4b68;--warn:#ffd28a;--warnwash:#43361c;--q:#2a3a57;--shadow:0 12px 36px #0009}
@@ -27,6 +29,8 @@
   button.close svg{width:14px;height:14px}
   .cue{position:relative;flex:none;max-height:40vh;overflow-y:auto;padding:11px 36px 11px 14px;background:var(--wash)}
   .cue[data-warn]{background:var(--warnwash)}
+  .cue .yours{display:flex;align-items:center;gap:6px;margin-bottom:2px;font-size:11.5px;font-weight:700;color:var(--sc-accent,#294cc7)}
+  .cue .yours svg{width:13px;height:13px;flex:none}
   .cue .text{font-size:14px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
   .cue .why{margin:4px 0 0;font-size:11.5px;color:var(--sc-muted,#526078)}
   .cue[data-warn] .why{color:var(--sc-text,#182238)}
@@ -83,9 +87,10 @@
   const stack = el('div', 'stack'); stack.setAttribute('role', 'complementary'); stack.setAttribute('aria-label', 'Call Coach');
   // The suggestion on show: it only closes.
   const cue = el('div', 'box cue'); cue.setAttribute('role', 'status'); cue.setAttribute('aria-live', 'polite');
-  const cueText = el('div', 'text'), cueWhy = el('p', 'why'), cueClose = el('button', 'close');
+  const cueYours = el('div', 'yours'), cueText = el('div', 'text'), cueWhy = el('p', 'why'), cueClose = el('button', 'close');
+  cueYours.append(svg('flag'), 'Your question');
   cueClose.append(svg('close')); cueClose.setAttribute('aria-label', 'Close this suggestion'); cueClose.title = 'Close (Esc). Once you ask it, it goes away by itself.';
-  cue.append(cueText, cueWhy, cueClose);
+  cue.append(cueYours, cueText, cueWhy, cueClose);
   // Ask about this call: the last answer, and the field.
   const ask = el('div', 'box ask'), answerBox = el('div', 'answer'), answerQ = el('p', 'q'), answerA = el('p', 'a'), answerClose = el('button', 'close');
   answerBox.setAttribute('aria-live', 'polite');
@@ -99,7 +104,7 @@
   stack.append(cue, ask);
   shadow.append(style, stack);
   (document.body || document.documentElement).append(host);
-  els = { stack, cue, cueText, cueWhy, ask, answerBox, answerQ, answerA, form, input, sendButton };
+  els = { stack, cue, cueYours, cueText, cueWhy, ask, answerBox, answerQ, answerA, form, input, sendButton };
 
   cueClose.addEventListener('click', dismiss);
   // Closing closes that question: one asked after it still shows when its answer comes.
@@ -159,6 +164,16 @@
   render();
   send({ type: 'meetCoachSet', callId, action: 'cue', i: cue.i, used: false }).then(reply => { if (reply?.state && host) { state = reply.state; render(); } });
  }
+ // Out of sight: you hid the bar, or everyone sees your whole screen or a window (meet-audio-tap.js notes what you
+ // share). The background hears of it, so none of your questions comes up while you cannot see it.
+ const page = document.documentElement, sharing = () => /^(monitor|window)$/.test(page.dataset.superchromeSharing || '');
+ const outOfSight = () => hidden || sharing();
+ let told = false;
+ function tellHidden() {
+  if (!callId || outOfSight() === told) return;
+  told = !told; send({ type: 'meetCoachSet', callId, action: 'hidden', value: told });
+ }
+ new MutationObserver(() => { if (host) render(); }).observe(page, { attributes: true, attributeFilter: ['data-superchrome-sharing'] });
  const typing = () => !!(host && els && root?.activeElement === els.input);
  // Keys typed in the field stay in the field: Meet's shortcuts (listening on the document) never see them. Enter asks,
  // Escape closes the field. Escape elsewhere closes the suggestion, while it shows.
@@ -171,7 +186,7 @@
    else if (event.key === 'Escape') { event.preventDefault(); els.input.value = ''; closeAsk(); }
   }, true);
  }
- addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !hidden && !els.cue.hidden && !typing()) dismiss(); }, true);
+ addEventListener('keydown', event => { if (event.key === 'Escape' && host && els && !outOfSight() && !els.cue.hidden && !typing()) dismiss(); }, true);
 
  // The same colors as the bar it hangs under (meet-recorder.js): what is painted at the top of the page.
  function theme() {
@@ -189,7 +204,7 @@
   const cue = current();
   els.cue.hidden = !cue;
   if (cue && els.cueText.textContent !== cue.text) {
-   els.cue.toggleAttribute('data-warn', cue.kind === 'talk');
+   els.cue.toggleAttribute('data-warn', cue.kind === 'talk'); els.cueYours.hidden = !cue.mine;
    els.cueText.textContent = cue.text; els.cueWhy.textContent = cue.why || ''; els.cueWhy.hidden = !cue.why;
   }
  }
@@ -206,7 +221,7 @@
 
  function render() {
   if (!els || !state) return;
-  host.style.display = hidden ? 'none' : '';
+  host.style.display = outOfSight() ? 'none' : ''; tellHidden();
   tick();
   // Ask: open from the bar's button, and while a question waits or its answer shows.
   const shown = state.ask !== false ? shownAsk() : null;
@@ -231,7 +246,7 @@
   async start(call) {
    this.stop();
    callId = call.callId; startedAt = call.startedAt; state = null; hiddenCue = -1;
-   talkCue = null; talkSeen = new Set(); talkAt = -Infinity; asking = null; closedAsks = new Set(); open = false; hidden = !!call.hidden;
+   talkCue = null; talkSeen = new Set(); talkAt = -Infinity; asking = null; closedAsks = new Set(); open = false; hidden = !!call.hidden; told = false;
    let reply = null;
    try { reply = await send({ type: 'meetCoachGet', callId }); } catch { /* reloaded */ }
    if (callId !== call.callId || !reply?.state || (!reply.state.cues && !reply.state.ask && !reply.state.talk)) return; // all switched off: nothing to show

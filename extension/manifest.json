@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SuperChrome",
-  "version": "3.57.0",
+  "version": "3.58.2",
   "minimum_chrome_version": "119",
   "description": "Video downloads, Instagram and Facebook video stats, Google Meet and Zoom call transcripts, popup protection, and remembered click-to-hide elements.",
   "permissions": [
@@ -164,7 +164,8 @@
         "call-site.js",
         "meet-freeze.js",
         "meet-coach.js",
-        "meet-recorder.js"
+        "meet-recorder.js",
+        "meet-prep.js"
       ],
       "run_at": "document_idle"
     },
