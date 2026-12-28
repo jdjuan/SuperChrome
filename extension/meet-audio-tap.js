@@ -86,6 +86,17 @@
   return stream;
  };
 
+ // ---- your microphone: which one the call uses, so meet-recorder.js records you with that one too. The browser's own choice
+ // can be another. Only its id is noted; Meet gets exactly what it asked for.
+ const ask = Devices?.getUserMedia;
+ if (ask) Devices.getUserMedia = function () {
+  const asked = ask.apply(this, arguments);
+  try {
+   asked.then(stream => { const id = stream.getAudioTracks()[0]?.getSettings().deviceId; if (id) document.documentElement.dataset.superchromeMic = id; }).catch(() => { /* refused: Meet deals with it */ });
+  } catch { /* never get in Meet's way */ }
+  return asked;
+ };
+
  // ---- what arrives: every remote audio track of every call connection
  const Native = window.RTCPeerConnection;
  if (typeof Native === 'function') {

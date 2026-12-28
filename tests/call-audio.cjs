@@ -1,4 +1,4 @@
-// Are the other people in the recording? Meet plays their voices in one of several ways, which depend on the computer and can
+// Is everybody in the recording? You, with the microphone the call uses, whatever the browser would pick; and the other people. Meet plays their voices in one of several ways, which depend on the computer and can
 // change during a call. The recorder takes every source and goes by what it hears; it warns only when the others really talk
 // and nothing arrives, and takes that back when it is over. Everything is noted for the call report, without names or words.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
@@ -27,6 +27,19 @@ const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(resol
  new page.AudioNode(speakers).connect(speakers.destination); assert.equal(kept().length, 1, 'one per engine');
  speakers.close(); assert.equal(kept().length, 0, 'closed when you change speakers: let go'); assert.match(said(), /outputs:0 /);
 }
+// Which microphone the call opens is noted. What the page asked for and gets is not touched.
+{
+ const page = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' }).window;
+ page.HTMLMediaElement.prototype.play = () => Promise.resolve();
+ page.eval(`class MediaDevices { getUserMedia(c) { return this.next = c.audio ? Promise.resolve({ getAudioTracks: () => [{ getSettings: () => ({ deviceId: c.audio.deviceId }) }] }) : c.refuse ? Promise.reject(new Error('refused')) : Promise.resolve({ getAudioTracks: () => [] }); } } Object.assign(window, { MediaDevices, devices: new MediaDevices() });`);
+ page.eval(read('meet-audio-tap.js'));
+ module.exports.noting = (async () => {
+  const noted = () => page.document.documentElement.dataset.superchromeMic;
+  const got = page.devices.getUserMedia({ audio: { deviceId: 'usb' } }); assert.equal(got, page.devices.next, 'the very same answer'); await got; await flush(); assert.equal(noted(), 'usb');
+  await page.devices.getUserMedia({ video: true }); await flush(); assert.equal(noted(), 'usb', 'a camera is not a microphone');
+  await assert.rejects(page.devices.getUserMedia({ refuse: true }), /refused/); assert.equal(noted(), 'usb');
+ })();
+}
 
 // ---- who is there: you are nobody else, however many times the page shows you -------------------------
 {
@@ -51,12 +64,21 @@ async function world(options = {}) {
  const nodes = [];
  Object.assign(w, {
   matchMedia: () => ({ matches: false }), MediaStream: class { constructor(t) { this.t = t; } getAudioTracks() { return this.t; } },
-  AudioContext: class { constructor() { this.state = 'running'; this.sampleRate = 48000; } async resume() {} async close() {} createMediaStreamDestination() { return new Node(); } createAnalyser() { return new Node(); } createGain() { return new Node(); } createMediaStreamSource(s) { const node = new Node(); node.track = s.t[0]; nodes.push(node); return node; } },
+  AudioContext: class { constructor() { this.state = 'running'; this.sampleRate = 48000; } async resume() {} async close() {} createMediaStreamDestination() { return new Node(); } createAnalyser() { return new Node(); } createGain() { return new Node(); } createMediaStreamSource(s) { const node = new Node(); node.track = s.getAudioTracks()[0]; nodes.push(node); return node; } },
   MediaRecorder: class extends w.EventTarget { static isTypeSupported() { return true; } constructor() { super(); this.state = 'inactive'; } start() { this.state = 'recording'; } stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new w.Blob(['x']) }); this.dispatchEvent(new w.Event('stop')); } requestData() {} },
   SuperChromeCallSite: { id: 'meet', name: 'Google Meet', code: () => 'abc-defg-hij', inCall: () => true, micMuted: () => muted, talking: state => { state.sawSilent = options.trusted !== false; state.selfName = 'Me'; return names; }, title: () => 'Test', othersPresent: () => present, showsTalking: true },
   chrome: { runtime: { getManifest: () => ({ version: '9.9.9' }), onMessage: { addListener() {} }, sendMessage(m, cb) { sent.push(m); cb?.(m.type === 'meetStart' ? { ok: true, callId: 'c', seg: 0, session: 0, offsetMs: 0, resumed: !!options.resumed } : { ok: true }); } }, storage: { local: { get: async d => ({ ...d, meetRecord: true }) }, onChanged: { addListener() {} } } }
  });
- Object.defineProperty(w.navigator, 'mediaDevices', { value: { addEventListener() {}, getUserMedia: async () => { throw new w.DOMException('no', 'NotFoundError'); } } });
+ // The microphones there are, by id. The recorder asks for one, or for none in particular and gets the browser's choice.
+ const mics = options.mics || {}, opened = [], plugged = [];
+ Object.defineProperty(w.navigator, 'mediaDevices', { value: { addEventListener(type, f) { plugged.push(f); }, getUserMedia: async ({ audio }) => {
+  const id = audio.deviceId?.exact ?? mics.choice; assert.equal(audio.echoCancellation, true);
+  if (mics.hangs) return new Promise(() => {});
+  if (!mics[id]) throw new w.DOMException('no', audio.deviceId ? 'OverconstrainedError' : 'NotFoundError');
+  const track = { id: 'mic-' + id + opened.length, mic: id, label: mics[id], readyState: 'live', loud: 0, on: {}, addEventListener(type, f) { this.on[type] = f; }, stop() { this.readyState = 'stopped'; }, getSettings: () => ({ sampleRate: 48000 }) }; opened.push(track);
+  return { getTracks: () => [track], getAudioTracks: () => [track] };
+ } } });
+ if (options.uses) w.document.documentElement.dataset.superchromeMic = options.uses;
  const change = () => { w.document.documentElement.dataset.superchromeMeetAudio = 'tracks:x change:' + ++n; };
  if (options.tapped !== false) change();
  // One source as meet-audio-tap.js keeps it: "output" is Web Audio, "track" the call's own.
@@ -66,7 +88,7 @@ async function world(options = {}) {
  const $ = s => shadow.querySelector(s), shown = s => !!$(s) && !$(s).closest('[hidden]');
  // Whether a source is in the recording: its latest connection, through a gain that is open.
  const heard = id => { const node = nodes.filter(x => x.track?.id === id && !x.gone).at(-1); return !!node && node.to.some(t => t.to.length && t.gain.value === 1); };
- return { w, run, add, remove: id => { tracks.get(id).a.remove(); tracks.delete(id); change(); }, sent, heard, note: () => (shown('.note') ? $('.note').textContent : ''), only: () => shown('.only'), title: () => $('.rec').title, talk: (...who) => { names = new Set(who); }, there: v => { present = v; }, mic: on => { muted = !on; }, change, notes: () => sent.flatMap(m => m.lines || m.log || []).map(l => l[1]).join('\n'), missing: () => sent.filter(m => m.type === 'meetLog' && m.missing).map(m => [...m.missing]) };
+ return { mics, opened, plug: () => plugged.forEach(f => f()), uses: async (id, wait = 1000) => { w.document.documentElement.dataset.superchromeMic = id; await flush(); await run(wait); }, unplug: async id => { delete mics[id]; for (const t of opened) if (t.mic === id && t.readyState === 'live') { t.readyState = 'ended'; t.on.ended?.(); } await flush(); }, live: () => opened.filter(t => t.readyState === 'live').map(t => t.mic), w, run, add, remove: id => { tracks.get(id).a.remove(); tracks.delete(id); change(); }, sent, heard, note: () => (shown('.note') ? $('.note').textContent : ''), only: () => shown('.only'), title: () => $('.rec').title, talk: (...who) => { names = new Set(who); }, there: v => { present = v; }, mic: on => { muted = !on; }, change, notes: () => sent.flatMap(m => m.lines || m.log || []).map(l => l[1]).join('\n'), missing: () => sent.filter(m => m.type === 'meetLog' && m.missing).map(m => [...m.missing]) };
 }
 (async () => {
  // Meet's own decoder: the voices come through Web Audio and the call tracks are silent.
@@ -102,8 +124,29 @@ async function world(options = {}) {
  // Lost again in the middle of the call: said again.
  dead.loud = 0; await c.run(10000); assert.equal(c.only(), true); assert.equal(c.missing().length, 3);
  await c.run(31000);
- const notes = c.notes(); for (const part of [/^joined: SuperChrome 9\.9\.9, .*, Google Meet in es$/m, /^no microphone \(NotFoundError\), sound engine running at 48000 Hz$/m, /^sources: 1 call tracks, 0 Web Audio$/m, /connecting to every source again/, /^the others are not being recorded \(every source silent\)$/m, /^first sound of the others, from the call tracks$/m, /^loudest of 100: you 0, Web Audio 0, call tracks [\d.]+; Google Meet showed the others talking \d+ s, heard \d+ s, you muted \d+ s$/m]) assert.match(notes, part);
+ const notes = c.notes(); for (const part of [/^joined: SuperChrome 9\.9\.9, .*, Google Meet in es$/m, /^sound engine running at 48000 Hz$/m, /^no microphone \(NotFoundError\)$/m, /^sources: 1 call tracks, 0 Web Audio$/m, /connecting to every source again/, /^the others are not being recorded \(every source silent\)$/m, /^first sound of the others, from the call tracks$/m, /^loudest of 100: you 0, Web Audio 0, call tracks [\d.]+; Google Meet showed the others talking \d+ s, heard \d+ s, you muted \d+ s$/m]) assert.match(notes, part);
  assert.doesNotMatch(notes, /Ana|Test|abc-defg/, 'no names, title or meeting code'); assert.ok(notes.match(/connecting to every source again/g).length <= 4, 'a long loss does not fill the report');
+
+ // ---- your microphone: the one the call uses, not the one the browser would pick --------------------
+ await module.exports.noting;
+ const all = { usb: 'Studio mic (352f:0104)', head: 'Ana’s headphones (Bluetooth)', mac: 'MacBook Pro Microphone (Built-in)', choice: 'head' };
+ c = await world({ mics: { ...all }, uses: 'usb' }); c.mic(true); await c.run(1000);
+ assert.deepEqual(c.live(), ['usb'], 'the headphones are never opened, so they keep their sound');
+ // Another one picked in the call: it follows, and lets the first one go.
+ await c.uses('mac'); assert.deepEqual(c.live(), ['mac']); await c.uses('mac'); assert.equal(c.opened.length, 2, 'the same one again changes nothing');
+ // Only looked at in passing: the headphones are not opened for that.
+ await c.uses('head', 200); await c.uses('mac'); assert.equal(c.opened.length, 2); assert.ok(!c.opened.some(t => t.mic === 'head'));
+ // Unplugged: your side goes on at once with what there is, and then with the one the call moves to.
+ await c.uses('usb'); await c.unplug('usb'); assert.deepEqual(c.live(), ['head']); await c.uses('mac'); assert.deepEqual(c.live(), ['mac']); await c.run(60000); assert.equal(c.note(), '');
+ await c.run(31000); assert.match(c.notes(), /^microphone on: the one Google Meet uses, USB, 48000 Hz$/m); assert.match(c.notes(), /^your microphone was disconnected$/m); assert.match(c.notes(), /^microphone on: not the one Google Meet uses, which could not be opened \(OverconstrainedError\), Bluetooth, 48000 Hz$/m); assert.doesNotMatch(c.notes(), /Ana|Studio|MacBook/, 'kinds, never names');
+ // The call has not opened one yet: the browser's choice until it does.
+ c = await world({ mics: { ...all } }); assert.deepEqual(c.live(), ['head']); await c.uses('usb'); assert.deepEqual(c.live(), ['usb']);
+ // None at all: the others are recorded all the same, you are told once you can be heard in the call, and it keeps trying.
+ c = await world({ mics: { choice: 'mac' } }); const other = c.add('t1', 'track'); await flush(); other.loud = 0.1; c.talk('Ana'); await c.run(20000); assert.ok(c.heard('t1')); assert.equal(c.note(), '', 'muted: nothing of yours is missing');
+ c.mic(true); await c.run(9000); assert.match(c.note(), /^Your side is not being recorded: SuperChrome can’t open your microphone\. It keeps trying\./);
+ c.mics.mac = all.mac; c.plug(); await c.run(2100); assert.deepEqual(c.live(), ['mac'], 'as soon as one is connected'); await c.run(300); assert.equal(c.note(), 'Your side is being recorded again.');
+ // A microphone that never answers holds nothing up.
+ c = await world({ mics: { hangs: true } }); const still = c.add('t1', 'track'); await flush(); still.loud = 0.1; await c.run(3000); assert.ok(c.heard('t1')); assert.ok(c.sent.some(m => m.type === 'meetStart'));
 
  // The reason it gives fits: after a reload, in Companion mode, or a page from before SuperChrome was there.
  c = await world({ resumed: true }); c.add('t1', 'track'); await flush(); c.talk('Ana'); await c.run(9000); assert.match(c.note(), /still can’t hear the others\. Its popup has a call report that says why\.$/);
@@ -121,6 +164,6 @@ async function world(options = {}) {
  assert.match(T.toText(call), /\nNot recorded: what the others said, from 00:45 to 12:30 and from 20:00 to 43:00\n/); assert.match(T.toFile(call), /\nmissing: what the others said, from 00:45/); assert.doesNotMatch(T.toFile({ ...call, missing: [] }), /missing|Not recorded/);
  const text = T.report(call); assert.match(text, /^SuperChrome call report\n/); assert.match(text, /Google Meet call, 2026-12-28 [\d:+-]+ ?[\d:+-]*, 43:00 long\n/); assert.match(text, /Not recorded: the others, from 00:45/); assert.match(text, /you 2, the others 3 by what the call showed/); assert.match(text, /\n00:45 the others are not being recorded\n/);
  assert.doesNotMatch(text, /Ana|Juan|secreto|abc-defg/, 'nothing to be careful with');
- console.log('PASS: call audio: every way Meet plays the others is recorded, once; the warning is true, says why and is taken back; what is missing and the call report without names or words.');
+ console.log('PASS: call audio: you are recorded with the microphone the call uses, and with the next one when it goes; every way Meet plays the others is recorded, once; the warning is true, says why and is taken back; what is missing and the call report without names or words.');
  process.exit(0);
 })().catch(error => { console.error(error); process.exit(1); });

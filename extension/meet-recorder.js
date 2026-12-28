@@ -15,6 +15,7 @@
  // Hearing the others (hear, below). A source without voices is exactly silent, so anything above SOUND is a real sound.
  // Lost: Meet shows them talking and nothing arrives. Fixed by itself first, then said.
  const SOUND = 0.001, LOST_FIX_MS = 3000, LOST_SAY_MS = 8000, FIX_AGAIN_MS = 15000, QUIET_SAY_MS = 2 * 60 * 1000;
+ const MIC_AGAIN_MS = 10000, MIC_SETTLE_MS = 700, NO_MIC_SAY_MS = 8000; // your microphone (openMic, below)
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '', barHidden = false;
 
@@ -261,7 +262,7 @@
   jot(`loudest of 100: you ${loud(m.you)}, Web Audio ${loud(m.web)}, call tracks ${loud(m.tracks)}; ${site.showsTalking ? `${site.name} showed the others talking ${seconds(m.shown)}, ` : ''}heard ${seconds(m.heard)}${m.muted ? `, you muted ${seconds(m.muted)}` : ''}${m.away ? `, tab in the background ${seconds(m.away)}` : ''}`, current);
   current.minute = newMinute();
  }
- navigator.mediaDevices?.addEventListener?.('devicechange', () => jot('a microphone or speaker was connected or removed'));
+ navigator.mediaDevices?.addEventListener?.('devicechange', () => { jot('a microphone or speaker was connected or removed'); if (call) call.micAgainAt = 0; });
  document.addEventListener('visibilitychange', () => jot(document.hidden ? 'tab in the background' : 'tab in front again'));
 
  // ---- recording ---------------------------------------------------------------------------------
@@ -304,24 +305,20 @@
   micGain.gain.value = micMuted() ? 0 : 1; // muted from the first moment, not only from the next check
   micGain.connect(mix); micGain.connect(micLevel); micGain.connect(mixLevel);
   others.connect(mix); others.connect(mixLevel);
-  let mic = null, noMic = '';
-  try {
-   // Meet already has microphone access on this page, so this asks for nothing new.
-   mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-   ctx.createMediaStreamSource(mic).connect(micGain);
-  } catch (error) { noMic = error?.name || 'error'; /* no microphone: the others are still recorded */ }
   ui ??= makeUI();
   const id = reply.callId, joinedAt = Date.now();
   call = {
-   id, code, ctx, mic, micGain, others, sources: new Map(), startedAt: joinedAt - offsetMs, joinedAt, resumed: !!reply.resumed, micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false,
+   id, code, ctx, micGain, others, sources: new Map(), startedAt: joinedAt - offsetMs, joinedAt, resumed: !!reply.resumed, micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false,
    // hear(), below: what came out of Web Audio in the last three looks, when the others were last heard, since when they are lost
+   // openMic(), below: your microphone, the one that was asked for, and when to try again without one
+   mic: null, micNode: null, micAsked: '', micTurn: 0, micOpening: false, micAgainAt: 0, noMicWhy: '', noMicMs: 0, noMicSaid: false,
    web: [0, 0, 0], heardAt: 0, talkedAt: 0, lost: null, lostMs: 0, lostFrom: 0, fixedAt: 0, tries: 0, back: 0, quietMs: 0, quietSaid: false, notes: [], minute: newMinute()
   };
   watchedCallId = id;
   jot(`${reply.resumed ? 'joined again' : 'joined'}: ${about()}`);
-  jot(`${noMic ? `no microphone (${noMic})` : 'microphone on'}, sound engine ${ctx.state} at ${ctx.sampleRate} Hz${document.documentElement.dataset.superchromeMeetAudio ? '' : ', page not tapped'}${document.hidden ? ', tab in the background' : ''}`);
-  mic?.getAudioTracks?.()[0]?.addEventListener?.('ended', () => jot('your microphone stopped'));
+  jot(`sound engine ${ctx.state} at ${ctx.sampleRate} Hz${document.documentElement.dataset.superchromeMeetAudio ? '' : ', page not tapped'}${document.hidden ? ', tab in the background' : ''}`);
   ctx.addEventListener?.('statechange', () => jot(`sound engine ${ctx.state}`));
+  openMic(call); // not waited for: the others are recorded whatever your microphone does
   const onPiece = async (piece, blob) => {
    const mine = piece.track === 'part' && call?.id === id;
    const micSeconds = mine ? [...call.micSeconds] : [];
@@ -339,6 +336,8 @@
    // A tab in the background may only get to look once a second: count the time that passed, not the looks.
    const now = Date.now(), passed = Math.min(now - looked, 2000), muted = micMuted(), you = muted ? 0 : rms(micLevel);
    looked = now;
+   micGain.gain.value = muted ? 0 : 1; // never record you while you are muted in Meet
+   missMic(call, muted, passed);
    if (rms(mixLevel) > VOICE_LEVEL) { call.part.voicedMs += passed; call.full.voicedMs += passed; }
    const second = Math.floor((now - call.startedAt) / 1000), names = talking(call);
    if (you > VOICE_LEVEL) call.micSeconds.add(second);
@@ -356,6 +355,60 @@
   call.rotate = setInterval(rotate, PART_MS);
   ui.recording(reply.resumed);
   globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt, hidden: barHidden }); // Call Coach, under the bar
+ }
+
+ // ---- your microphone ----------------------------------------------------------------------------
+ // You are recorded with the microphone the call uses (meet-audio-tap.js notes which). Left to choose, the browser may open
+ // another: your Bluetooth headphones', which also drops everything you hear to phone quality. It follows when you pick
+ // another one in the call, and when one is unplugged your side goes on with the next.
+ const micInCall = () => document.documentElement.dataset.superchromeMic || '';
+ // For the call report. Never the name: headphones are often called after their owner.
+ const micKind = label => (/\(bluetooth\)/i.test(label) ? 'Bluetooth' : /\(built-in\)/i.test(label) ? 'built-in' : /\([0-9a-f]{4}:[0-9a-f]{4}\)/i.test(label) ? 'USB' : 'another kind');
+ function dropMic(current) {
+  const { mic, micNode } = current;
+  current.mic = current.micNode = null;
+  try { micNode?.disconnect(); } catch { /* already gone */ }
+  mic?.getTracks().forEach(track => track.stop());
+ }
+ async function openMic(current) {
+  const turn = ++current.micTurn, wanted = current.micAsked = micInCall(), clean = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  current.micOpening = true;
+  let mic = null, same = false, why = '';
+  // Meet already has microphone access on this page, so this asks for nothing new. When its microphone cannot be opened,
+  // any other is better than losing your side.
+  for (const device of wanted ? [{ deviceId: { exact: wanted } }, {}] : [{}]) {
+   try { mic = await navigator.mediaDevices.getUserMedia({ audio: { ...clean, ...device } }); same = !!device.deviceId; break; } catch (error) { why = error?.name || 'error'; }
+  }
+  if (turn !== current.micTurn || current.ending) { mic?.getTracks().forEach(track => track.stop()); return; } // you picked another meanwhile, or the call is over
+  current.micOpening = false;
+  if (!mic) {
+   if (!current.noMicWhy) jot(`no microphone (${why})`, current);
+   current.noMicWhy = why;
+   current.micAgainAt = why === 'NotAllowedError' ? Infinity : Date.now() + MIC_AGAIN_MS; // or as soon as one is connected
+   return;
+  }
+  dropMic(current); // the one before, now that there is another
+  current.mic = mic; current.noMicWhy = '';
+  current.micNode = current.ctx.createMediaStreamSource(mic); current.micNode.connect(current.micGain);
+  const track = mic.getAudioTracks?.()[0], rate = track?.getSettings?.().sampleRate;
+  jot(`microphone on: ${same ? `the one ${site.name} uses` : wanted ? `not the one ${site.name} uses, which could not be opened (${why})` : 'the browser’s choice'}, ${micKind(track?.label || '')}${rate ? `, ${rate} Hz` : ''}`, current);
+  track?.addEventListener?.('ended', () => {
+   if (current.mic !== mic || current.ending) return;
+   jot('your microphone was disconnected', current);
+   dropMic(current); openMic(current);
+  });
+ }
+ // A moment later, because the call may only look at another one in passing, and opening headphones for that changes what you hear.
+ let micTimer = 0;
+ new MutationObserver(() => { clearTimeout(micTimer); micTimer = setTimeout(() => { if (call && !call.ending && micInCall() !== call.micAsked) openMic(call); }, MIC_SETTLE_MS); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-superchrome-mic'] });
+ // You can be heard in the call and there is no microphone in the recording.
+ function missMic(current, muted, passed) {
+  if (current.mic || muted) { if (current.mic && current.noMicSaid) { current.noMicSaid = false; ui.tell('Your side is being recorded again.', 6000); } current.noMicMs = 0; return; }
+  current.noMicMs += passed;
+  if (current.noMicMs < NO_MIC_SAY_MS || current.noMicSaid) return;
+  current.noMicSaid = true;
+  jot('your side is not being recorded', current);
+  ui.tell(`Your side is not being recorded: SuperChrome can’t open your microphone. It keeps trying. If this stays, reload the ${site.name} tab.`, 30000);
  }
 
  // ---- hearing the others ------------------------------------------------------------------------
@@ -518,7 +571,7 @@
   await Promise.all([current.part.queue, current.full.queue]); // the last pieces reach the background first
   clearInterval(current.meter);
   call = null;
-  current.mic?.getTracks().forEach(track => track.stop());
+  dropMic(current);
   current.ctx.close().catch(() => {});
   if (discard) { watchedCallId = ''; await send({ type: 'meetDiscard', callId: current.id }); }
   else await send({ type: 'meetEnd', callId: current.id, log: current.notes.splice(0) });
@@ -541,7 +594,7 @@
    if (call?.ending) return;
    if (!inCall()) barHidden = false; // the next call starts with the bar on show
    if (call) {
-    call.micGain.gain.value = micMuted() ? 0 : 1; // never record you while you are muted in Meet
+    if (!call.mic && !call.micOpening && Date.now() >= call.micAgainAt) openMic(call);
     if (call.ctx.state === 'suspended') call.ctx.resume().catch(() => {});
     ui?.theme();
     attachRemoteAudio();
