@@ -88,7 +88,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
    return result.status ? { ok: false, status: result.status, json: async () => ({ error: { message: 'nope' } }) } : { ok: true, json: async () => result };
   },
   chrome: {
-   storage: { local: { get: async d => ({ ...d, ...structuredClone(storage) }), set: async v => Object.assign(storage, v) } },
+   storage: { local: { get: async d => ({ ...d, ...structuredClone(storage) }), set: async v => Object.assign(storage, v) }, session: { get: async () => ({}), set: async () => {}, remove: async () => {} } }, webNavigation: { onCommitted: { addListener: () => {} } },
    runtime: { onMessage: { addListener: f => handlers.push(f) }, onInstalled: { addListener: f => { installed = f; } }, onStartup: { addListener: () => {} }, onConnect: { addListener: f => connects.push(f) }, getURL: p => 'chrome-extension://id/' + p, sendMessage: async m => { runtimeMessages.push(m); } },
    sidePanel: { open: async o => { sideOpened.push(o); } },
    tabs: { onRemoved: { addListener: f => removedListeners.push(f) }, create: async () => {}, get: async id => ({ id, windowId: 42, active: front }), captureVisibleTab: async (windowId, options) => { captures.push({ windowId, ...options }); return 'data:image/jpeg;base64,' + audio('jpeg-' + captures.length); }, sendMessage: async (id, m) => { tabMessages.push({ id, ...m }); } },

@@ -5,12 +5,15 @@
  //  - prep/<meeting code>.md   what an agent prepared for a call: its goal, your questions, one thing to remember.
  //    SuperChrome shows it where you join the call (meet-prep.js) and brings the questions up while you talk.
  //  - inbox/<date title>.md    the transcript of a finished call, written by the local helper, for an agent to file.
+ //  - webhook.txt              the address to call when one lands there, so the agent files it and tells you your tasks
+ //    right away (a T3 Code task, n8n, Zapier...). Without it the call waits for the agent's daily round.
  // The meeting code is in the calendar event and in the call's address, so a prep always finds its call.
  // meetAgents: true or false once you used the switch. Until then it is on when the folder is there: an AI that sets the
  // folder up turns this on by itself.
  const HELPER = 'io.jdjuan.local_video', FOLDER = 'private/calls/', CODE = /^[a-z0-9-]{6,40}$/i;
  const EARLY_MS = 36 * 60 * 60 * 1000, LATE_MS = 6 * 60 * 60 * 1000;
  const MAX_QUESTIONS = 6;
+ const HOOK = /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])\S+$/i;
 
  async function file(path) {
   try { const response = await fetch(chrome.runtime.getURL(FOLDER + path), { cache: 'no-store' }); return response.ok ? await response.text() : null; } catch { return null; }
@@ -88,6 +91,25 @@
   return (reply.ok && reply.folder) || '';
  }
 
+ // A transcript landed in the inbox. Only that goes out: which call it was, not even its title, stays in the folder.
+ const hook = async () => ((await file('webhook.txt')) || '').trim();
+ async function tell(waits = [0, 2000, 8000]) {
+  const url = await hook();
+  if (!url) return { ok: true, told: false };
+  if (!HOOK.test(url)) return { ok: false, error: 'webhook.txt needs one https address and nothing else.' };
+  let error = '';
+  for (const ms of waits) {
+   if (ms) await new Promise(resolve => setTimeout(resolve, ms));
+   try {
+    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"event":"call.ready"}', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (response.ok) return { ok: true, told: true };
+    error = `The address in webhook.txt answered with an error (${response.status}).`;
+    if (response.status < 500 && response.status !== 429) break; // it is wrong or was removed: asking again changes nothing
+   } catch { error = 'The address in webhook.txt did not answer.'; }
+  }
+  return { ok: false, error };
+ }
+
  function readme() {
   return `# Calls: what your AI agents and SuperChrome leave each other
 
@@ -125,6 +147,14 @@ Remember: <one thing, under 20 words>
 The transcript of each recorded call, a few minutes after it ends, with who was in it, the goal, which questions were asked
 and what everyone promised. File it where it belongs, then delete it from here: what is in this folder is what is still to
 file. The recording and the transcript stay in SuperChrome (Calls) until the user deletes them there.
+
+## Right when a call is ready: webhook.txt
+
+Optional: one line, the address to call when a transcript lands in inbox, so you can file it and tell the user their tasks
+while the call is fresh. It can be a T3 Code scheduled task that starts with a webhook, n8n, Zapier or your own.
+SuperChrome sends it a POST with \`{"event":"call.ready"}\` and nothing about the call: read inbox. More than one call can be
+waiting there, or none. The address works like a password, so never show it. Without this file, file the calls in your
+daily round.
 `;
  }
  // What you give your own AI to start: it reads the README above and sets itself up.
@@ -134,12 +164,11 @@ ${folder || 'the folder private/calls inside the folder SuperChrome is loaded fr
 
 Read README.md there first: it has the format of every file.
 
-Then do this for me every evening, as a scheduled task if you can create one:
-1. File the calls in inbox: decide which project each one belongs to, save the transcript or your notes there the way that project does it, note what I promised, and delete the file from inbox. Ask me where a kind of call belongs the first time you see it.
-2. Prepare tomorrow's calls: read my calendar, skip what needs no preparation, and write one file in prep for each of the others, from what you know about those people and what is pending with them.
-3. Tell me in a few lines what I promised today, and the goal and questions for each call tomorrow, so I can change them.
+Then do this for me, as scheduled tasks if you can create them:
+1. Every day at 17:00, prepare tomorrow's calls: read my calendar, skip what needs no preparation, and write one file in prep for each of the others, from what you know about those people and what is pending with them. Then tell me, for each call, what I need to know before it, the goal and the questions, so I can change them.
+2. As soon as a call ends, file it: take it from inbox, decide which project it belongs to, save the transcript or your notes there the way that project does it, and delete the file from inbox. Ask me where a kind of call belongs the first time you see it. Then show me the tasks that came out of it, numbered, and add to my task list only the ones I choose. To start on time, create a task that a webhook starts and write its address in webhook.txt. If you can't, do this at 17:00 too.
 
 Also prepare a single call whenever I ask, like "prepare my call with Ana".`;
 
- globalThis.SuperChromeCallAgents = { on, turnOn, turnOff, folder, parse, isFor, prepFor, helper, why, readme, prompt, CODE, MAX_QUESTIONS };
+ globalThis.SuperChromeCallAgents = { on, turnOn, turnOff, folder, parse, isFor, prepFor, helper, why, hook, tell, readme, prompt, CODE, MAX_QUESTIONS };
 })();

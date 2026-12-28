@@ -58,16 +58,21 @@ Goal: this second line is only context.
  const handlers = [], chats = [], tabMessages = [], native = [], started = [], changed = [];
  let installed = null;
  const said = text => ({ text, segments: [], providerMetadata: { elevenlabs: { words: text.split(' ').map((word, i) => ({ text: word, type: 'word', start: i * 0.4, end: i * 0.4 + 0.3, speaker_id: 'speaker_0' })) } } });
+ const HOOK = 'https://hooks.example/v1/hooks/abc/secret', hooks = []; let hookStatus = 202;
+ const session = {}, went = []; let sessionFails = false; // what is kept while the browser is open, and who hears that a tab opened a page
  const context = {
-  console, Blob, atob, btoa, structuredClone, setTimeout, clearTimeout, setInterval: () => 0, crypto: { randomUUID: () => 'call-' + ++id },
+  console, Blob, atob, btoa, structuredClone, setTimeout, clearTimeout, AbortSignal, setInterval: () => 0, crypto: { randomUUID: () => 'call-' + ++id },
   importScripts: (...names) => { context.SuperChromeCalls = store; for (const name of names) if (name !== 'calls-store.js') vm.runInContext(read(name), context); },
   fetch: async (url, options) => {
    if (String(url).startsWith('chrome-extension://')) { const name = String(url).replace('chrome-extension://id/', ''); if (!(name in files)) throw new TypeError('Failed to fetch'); return { ok: true, text: async () => files[name] }; }
+   if (String(url).includes('/hooks/')) { hooks.push({ url, method: options.method, body: options.body }); if (!hookStatus) throw new TypeError('Failed to fetch'); return { ok: hookStatus < 300, status: hookStatus }; }
    if (String(url).endsWith('/v1/chat/completions')) { chats.push(JSON.parse(options.body)); if (chatFails) throw new TypeError('offline'); return { ok: true, json: async () => ({ choices: [{ message: { content: chatAnswer } }] }) }; }
    return { ok: true, json: async () => said('Hola Ana, hoy vemos las tres versiones de las fotos y elegimos una.') };
   },
   chrome: {
-   storage: { local: { get: async d => ({ ...d, ...structuredClone(storage) }), set: async v => { const was = storage; storage = { ...storage, ...v }; for (const f of changed) f(Object.fromEntries(Object.keys(v).map(k => [k, { oldValue: was[k], newValue: v[k] }])), 'local'); } }, onChanged: { addListener: f => changed.push(f) } },
+   storage: { local: { get: async d => ({ ...d, ...structuredClone(storage) }), set: async v => { const was = storage; storage = { ...storage, ...v }; for (const f of changed) f(Object.fromEntries(Object.keys(v).map(k => [k, { oldValue: was[k], newValue: v[k] }])), 'local'); } }, onChanged: { addListener: f => changed.push(f) },
+    session: { get: async key => (key in session ? { [key]: session[key] } : {}), set: async v => { if (sessionFails) throw new Error('no session storage'); Object.assign(session, v); }, remove: async key => { delete session[key]; } } },
+   webNavigation: { onCommitted: { addListener: f => went.push(f) } },
    runtime: { lastError: null, onMessage: { addListener: f => handlers.push(f) }, onInstalled: { addListener: f => { installed = f; } }, onStartup: { addListener: f => started.push(f) }, getURL: p => 'chrome-extension://id/' + p, sendMessage: async () => {},
     sendNativeMessage: (host, message, reply) => { native.push({ host, ...message }); setTimeout(() => { context.chrome.runtime.lastError = helperError ? { message: helperError } : null; reply(helperError ? undefined : helperReply(message)); context.chrome.runtime.lastError = null; }); } },
    tabs: { onRemoved: { addListener: () => {} }, create: async () => {}, sendMessage: async (tab, m) => { tabMessages.push(m); } },
@@ -140,7 +145,9 @@ Goal: this second line is only context.
  chatAnswer = 'Falta una.'; await ask({ type: 'meetCoachAsk', callId: 'call-1', question: '¿Qué me falta?' });
  assert.match(said1(), /The user's goal for this call:\nAgree on one direction[\s\S]*Questions the user prepared for this call:\n- ¿Qué versión[^\n]*\(not asked yet\)\n- ¿Qué texto quitarías\? \(covered\)/);
 
- // The end: the transcript goes to the agents' inbox, and the call's tab says so.
+ // The end: the transcript goes to the agents' inbox, the address in webhook.txt hears that one is ready and nothing
+ // else, and the call's tab says so.
+ files['private/calls/webhook.txt'] = HOOK + '\n';
  await ask({ type: 'meetPiece', callId: 'call-1', track: 'full', seg: 0, n: 0, startMs: 0, voicedMs: 9000, final: true, mime: 'audio/webm', data: btoa('full'), micSeconds: [1], people: ['Juan Herrera', 'Ana Torres'], selfName: 'Juan Herrera' });
  await ask({ type: 'meetEnd', callId: 'call-1' }); await settle(80);
  call = db.calls.get('call-1'); assert.equal(call.status, 'ready');
@@ -149,7 +156,8 @@ Goal: this second line is only context.
  assert.match(saves[0].text, /^---\ntitle: Ana x Studio Norte\nstart: \d{4}-\d\d-\d\dT\d\d:\d\d[+-]\d\d:\d\d\nend: [^\n]+\nmeeting: https:\/\/meet\.google\.com\/abc-defg-hij\nuser: Juan Herrera\npeople: Ana Torres\nprepared: yes\ncall: call-1\n---\n\n/);
  assert.match(saves[0].text, /Goal, prepared before the call: Agree on one direction for the photos\nQuestions prepared for this call:\n- ¿Qué versión[^\n]*\(not covered\)\n- ¿Qué texto quitarías\? \(covered at 05:\d\d\)/); assert.match(saves[0].text, /\[00:00\] [^\n]*Hola Ana, hoy vemos/);
  const last = tabMessages.filter(m => m.type === 'meetProgress').at(-1); assert.equal(last.handed, true); assert.deepEqual(plain(last.yours), { asked: 2, total: 4 });
- await B.handOverAll(); assert.equal(native.filter(m => m.action === 'calls-save').length, 1, 'once');
+ assert.deepEqual(plain(hooks), [{ url: HOOK, method: 'POST', body: '{"event":"call.ready"}' }]); assert.equal(storage.meetAgentsTell, '');
+ await B.handOverAll(); assert.equal(native.filter(m => m.action === 'calls-save').length, 1, 'once'); assert.equal(hooks.length, 1, 'nothing new, nobody told');
  // Deleted for good: also the copy that waits in the inbox.
  await ask({ type: 'callDelete', callId: 'call-1' }, {}); assert.deepEqual(plain(native.at(-1)), { host: 'io.jdjuan.local_video', action: 'calls-forget', name: saves[0].name });
 
@@ -157,12 +165,21 @@ Goal: this second line is only context.
  const finished = (callId, startedAt, extra = {}) => db.calls.set(callId, { id: callId, title: 'Meet', code: 'xyz-abcd-efg', startedAt, endedAt: startedAt + 60000, status: 'ready', final: true, turns: [{ speaker: 'a', t: 0, end: 900, text: 'Hola' }], defaultNames: { a: 'Ana' }, people: ['Ana'], ...extra });
  const n = () => native.filter(m => m.action === 'calls-save').length, before = n(), today = storage.meetAgentsSince; assert.equal(today, new Date().setHours(0, 0, 0, 0), 'from the day it was turned on');
  finished('old', today - 3600000); finished('new', Date.now() - 3600000); finished('draft', Date.now() - 3000000, { final: false }); finished('live', Date.now(), { status: 'recording' });
- helperError = 'Specified native messaging host not found.'; await B.handOverAll();
+ helperError = 'Specified native messaging host not found.'; await B.handOverAll(); assert.equal(hooks.length, 1, 'nothing landed, nobody told');
  assert.equal(n(), before + 1); assert.match(db.calls.get('new').handError, /needs SuperChrome’s local helper/); assert.equal(db.calls.get('new').handed, undefined);
  helperError = ''; started.forEach(f => f()); await settle(40);
  assert.equal(n(), before + 2); assert.match(db.calls.get('new').handed, / Call with Ana\.md$/); assert.equal(db.calls.get('new').handError, ''); assert.equal(db.calls.get('old').handed, undefined);
- storage.meetAgents = false; finished('off', Date.now() - 1000); await B.handOverAll(); assert.equal(n(), before + 2, 'off: no transcript leaves the browser');
- context.chrome.storage.local.set({ meetAgents: true }); await settle(40); assert.equal(n(), before + 3, 'turned on: today’s calls go at once');
+ storage.meetAgents = false; finished('off', Date.now() - 1000); finished('off2', Date.now() - 500); hooks.length = 0; hookStatus = 404; await B.handOverAll(); assert.equal(n(), before + 2, 'off: no transcript leaves the browser'); assert.equal(hooks.length, 0);
+ context.chrome.storage.local.set({ meetAgents: true }); await settle(40); assert.equal(n(), before + 4, 'turned on: today’s calls go at once'); assert.equal(hooks.length, 1, 'told once for all of them');
+ // Nobody could be told: the call still waits in the inbox, and Settings says why. A wrong address is not asked again.
+ assert.equal(storage.meetAgentsTell, 'The address in webhook.txt answered with an error (404).'); assert.ok(db.calls.get('off').handed && db.calls.get('off2').handed);
+ for (const [status, times, error] of [[500, 3, /error \(500\)/], [429, 3, /error \(429\)/], [0, 3, /did not answer/], [401, 1, /error \(401\)/]]) { hooks.length = 0; hookStatus = status; assert.match((await A.tell([0, 1, 1])).error, error); assert.equal(hooks.length, times, String(status)); }
+ hookStatus = 202; hooks.length = 0; assert.deepEqual(plain(await A.tell()), { ok: true, told: true });
+ for (const bad of ['http://hooks.example/hooks/x', 'file:///hooks/x', 'javascript:alert(1)//hooks/', HOOK + ' ' + HOOK, 'my secret /hooks/ note']) { files['private/calls/webhook.txt'] = bad; assert.match((await A.tell()).error, /one https address/, bad); }
+ files['private/calls/webhook.txt'] = 'http://127.0.0.1:3773/api/hooks/x/y'; assert.equal((await A.tell()).told, true, 'this computer'); assert.equal(hooks.length, 2, 'nothing goes to a wrong one');
+ for (const none of ['', ' \n']) { files['private/calls/webhook.txt'] = none; assert.deepEqual(plain(await A.tell()), { ok: true, told: false }); } delete files['private/calls/webhook.txt']; assert.equal((await A.tell()).told, false); assert.equal(hooks.length, 2);
+ // An update brings the folder the instructions of the new version.
+ const setups = () => native.filter(m => m.action === 'calls-setup').length, was = setups(); await installed({ reason: 'update' }); assert.equal(setups(), was + 1); assert.match(native.at(-1).readme, /webhook\.txt/);
  assert.equal(T.handName({ title: '../a/b:c*?"<>|\n..', startedAt: 0 }).includes('/'), false); assert.match(T.handName({ title: 'x'.repeat(300), startedAt: Date.now() }), /^.{1,123}\.md$/);
  assert.match(T.toFile({ id: 'z', title: 'Zoom call', code: '87429493284', startedAt: 0, turns: [] }), /meeting: Zoom 87429493284\n/);
  // Joining the same meeting again soon after: the whole call is handed over again when it ends.
@@ -179,6 +196,24 @@ Goal: this second line is only context.
   assert.equal(await A.folder(), '/x/private/calls'); const once = asked(); assert.ok(once > before); assert.equal(await A.folder(), '/x/private/calls'); assert.equal(asked(), once, 'asked once');
   assert.equal(storage.meetAgents, undefined, 'still on by itself: deleting the folder turns it off');
   delete storage.meetAgentsFolder; storage.meetAgents = false; assert.equal(await A.folder(), ''); assert.equal(asked(), once, 'off: the helper is left alone');
+ }
+
+ // The call's tab goes to another page or is reloaded: the call is over, and its transcript goes out like any other.
+ {
+  storage.meetAgents = true; helperReply = () => ({ ok: true }); hookStatus = 202; files['private/calls/webhook.txt'] = HOOK;
+  const goes = async details => { for (const f of went) await f({ frameId: 0, documentLifecycle: 'active', ...details }); await settle(80); }, join = (code, tab) => ask({ type: 'meetStart', title: 'Meet', code }, { tab: { id: tab } });
+  const speak = callId => ask({ type: 'meetPiece', callId, track: 'full', seg: 0, n: 0, startMs: 0, voicedMs: 9000, final: false, mime: 'audio/webm', data: btoa('full'), micSeconds: [1], people: ['Juan Herrera', 'Ana Torres'], selfName: 'Juan Herrera' });
+  const status = callId => db.calls.get(callId).status, a = (await join('leave-by-link', 21)).callId; await speak(a); hooks.length = 0;
+  await goes({ tabId: 99 }); await goes({ tabId: 21, frameId: 5 }); await goes({ tabId: 21, documentLifecycle: 'prerender' }); assert.equal(status(a), 'recording', 'another tab, a frame or a page loaded in advance');
+  await goes({ tabId: 21 }); assert.equal(status(a), 'ready'); assert.ok(db.calls.get(a).handed); assert.equal(hooks.length, 1, 'and the AI is told'); assert.equal('callTab:21' in session, false);
+  // Joining again in another tab goes on with it: the old tab no longer ends it. Closing the new one does.
+  const b = (await join('moves-to-a-tab', 31)).callId; await speak(b); const again = await join('moves-to-a-tab', 32); assert.equal(again.callId, b); assert.equal(again.resumed, true); await settle(40);
+  await goes({ tabId: 31 }); assert.equal(status(b), 'recording'); await goes({ tabId: 32 }); assert.equal(status(b), 'ready');
+  // The browser cannot remember the tab: the call is recorded all the same.
+  sessionFails = true; const c = await join('no-session-here', 41); assert.equal(c.ok, true); await speak(c.callId); await goes({ tabId: 41 }); assert.equal(status(c.callId), 'recording'); sessionFails = false;
+  // The browser closed in the middle of the call and opened again right away: nothing is recording it any more.
+  started.forEach(f => f()); await settle(80); assert.equal(status(c.callId), 'ready');
+  for (const key of Object.keys(session)) delete session[key]; delete files['private/calls/webhook.txt'];
  }
 
  // ---- on the call's page ------------------------------------------------------------------------------

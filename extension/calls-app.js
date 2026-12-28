@@ -107,7 +107,7 @@
  toggle(askField, 'meetAsk', 'Ask about the call on. The Ask button shows on the recording bar of your next recorded call.', 'Ask about the call off.');
  toggle(talk, 'meetTalk', 'Talk time on. Call Coach nudges you when your share of the talking is off.', 'Talk time off.');
  // Your AI agents (calls-agents.js): what they prepare for your calls, and the transcripts they get.
- const A = globalThis.SuperChromeCallAgents, agents = $('meet-agents'), agentsCopy = $('agents-copy'), agentsFolder = $('agents-folder');
+ const A = globalThis.SuperChromeCallAgents, agents = $('meet-agents'), agentsCopy = $('agents-copy'), agentsFolder = $('agents-folder'), agentsHook = $('agents-hook');
  async function paintAgents() {
   const on = await A.on();
   agents.checked = on; agents.disabled = false; $('agents-more').hidden = !on;
@@ -115,6 +115,8 @@
   const last = on ? (await globalThis.SuperChromeCalls.listCalls().catch(() => [])).find(c => c.handed || c.handError) : null;
   const failed = last?.handError && !last.handed ? 'The last transcript did not get there: ' + last.handError : '', folder = on && !failed ? await A.folder() : '';
   agentsFolder.textContent = failed || (folder && agents.checked ? 'Folder: ' + folder : '');
+  const { meetAgentsTell = '' } = await chrome.storage.local.get({ meetAgentsTell: '' }), told = on && await A.hook();
+  agentsHook.textContent = !told ? '' : meetAgentsTell ? 'Your AI was not told about the last call, so it waits for its daily round: ' + meetAgentsTell : 'When a call is ready, your AI is told right away (webhook.txt in the folder).';
  }
  agents.addEventListener('change', async () => {
   const wanted = agents.checked;

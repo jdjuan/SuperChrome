@@ -10,6 +10,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  const GATEWAY = 'https://ai-gateway.vercel.sh/v4/ai/transcription-model', MODEL = 'elevenlabs/scribe-v2';
  const MIN_VOICE_MS = 1500; // a part with less speech than this is silence and is never sent
  const STALE_MS = 3 * 60 * 1000; // no audio for this long while "recording" means the tab went away
+ const TAB = 'callTab:'; // in session storage: the call being recorded in that tab
  const RESUME_MS = 30 * 60 * 1000; // rejoining the same meeting within this time continues the same call
  const SKIP_MS = 12 * 60 * 60 * 1000; // a meeting you chose not to record stays skipped this long
 
@@ -217,7 +218,13 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  }
  const waitsForAgents = (call, since) => call?.status === 'ready' && call.final && !call.handed && call.startedAt >= since && !!call.turns?.length;
  const handing = new Set();
- async function handOver(callId) {
+ // The agent that files the calls can start right away. If nobody answers, the call waits in the inbox for the next one
+ // or for the daily round, and Settings says why.
+ async function tellAgents() {
+  const told = await A.tell();
+  await chrome.storage.local.set({ meetAgentsTell: told.ok ? '' : told.error });
+ }
+ async function handOver(callId, tell = true) {
   if (handing.has(callId)) return false;
   handing.add(callId);
   try {
@@ -226,13 +233,17 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const name = T.handName(call), reply = await A.helper({ action: 'calls-save', name, text: T.toFile(call) });
    // The reason stays with the call, so Settings can say what is wrong. It is tried again when the browser starts.
    const kept = await updateCall(callId, c => (c.status !== 'ready' ? {} : reply.ok ? { handed: name, handError: '' } : { handError: A.why(reply.error) }));
-   return !!(reply.ok && kept);
+   if (!reply.ok || !kept) return false;
+   if (tell) await tellAgents();
+   return true;
   } finally { handing.delete(callId); }
  }
  async function handOverAll() {
   const since = await handingSince();
   if (since === Infinity) return;
-  for (const call of (await S.listCalls()).reverse()) if (waitsForAgents(call, since)) await handOver(call.id);
+  let any = false;
+  for (const call of (await S.listCalls()).reverse()) if (waitsForAgents(call, since) && await handOver(call.id, false)) any = true;
+  if (any) await tellAgents(); // once for all of them
  }
 
  // The live parts are the same sound as the full recording, kept apart so the call can be read while it goes on. Once
@@ -502,10 +513,11 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   if (ended) { saveShots(callId).catch(() => {}); await process(callId); }
  }
 
- // A call still marked recording but with no audio for a while lost its tab (closed, crashed or reloaded).
- async function sweep() {
+ // A call still marked recording but with no audio for a while lost its tab (it crashed, or the browser did). When the
+ // browser has just started nothing can be recording, however recent the audio is.
+ async function sweep(started = false) {
   for (const call of await S.listCalls()) {
-   if (call.status === 'recording' && Date.now() - (call.lastAudioAt || call.startedAt) > STALE_MS) await end(call.id);
+   if (call.status === 'recording' && (started || Date.now() - (call.lastAudioAt || call.startedAt) > STALE_MS)) await end(call.id);
    else if (call.status === 'transcribing') process(call.id);
   }
  }
@@ -544,6 +556,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    if (!meetRecord || !aiKeys.gateway) return { ok: false };
    const code = String(message.code || '');
    if (code && Date.now() - (meetSkipped[code] || 0) < SKIP_MS) return { ok: false, skipped: true };
+   const inTab = async callId => { try { await chrome.storage.session.set({ [TAB + sender.tab?.id]: callId }); } catch { /* the recording goes on without it */ } };
    // Rejoining the same meeting soon after (browser closed by mistake, page reloaded, dropped connection)
    // continues the same call: new audio is added after the old and one transcript covers both.
    const previous = code && (await S.listCalls()).find(c => c.code === code && Date.now() - (c.lastAudioAt || c.startedAt) < RESUME_MS);
@@ -553,7 +566,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     const session = Math.max(-1, ...all.filter(p => p.track === 'full').map(p => p.seg)) + 1;
     end(previous.id).catch(() => {}); // closes off parts that never got their last piece; queued before the update below
     const resumed = await updateCall(previous.id, () => ({ status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1, coachHidden: false, handed: '' }));
-    if (resumed) return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true };
+    if (resumed) { await inTab(previous.id); return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true }; }
    }
    sweep().catch(() => {});
    // Call Coach starts with what your agents prepared for this call. Without a prep, with the kind of call its title
@@ -562,6 +575,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const coach = prep ? prepared(prep, types) : coachFor(hinted || P.generic(types), hinted ? 'title' : 'default');
    const call = { id: crypto.randomUUID(), title: String(message.title || '').slice(0, 200), code, tabId: sender.tab?.id, startedAt: Date.now(), status: 'recording', micSeconds: [], coach, playbook: coach.type, ...(meetSelfName && { selfName: String(meetSelfName) }) };
    await S.put('calls', call);
+   await inTab(call.id);
    announce(call);
    return { ok: true, callId: call.id, seg: 0, session: 0, offsetMs: 0 };
   },
@@ -638,16 +652,27 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  chrome.tabs.onRemoved.addListener(async tabId => {
   for (const call of await S.listCalls()) if (call.status === 'recording' && call.tabId === tabId) await end(call.id);
  });
+ // The call's tab went to another page or was reloaded: what recorded it is gone, so the call is over (joining the same
+ // meeting again soon goes on with it). This runs for every page you open, and the calls are heavy to read, so which tab
+ // has one is kept apart.
+ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, documentLifecycle }) => {
+  if (frameId !== 0 || documentLifecycle === 'prerender') return;
+  const key = TAB + tabId, { [key]: callId } = await chrome.storage.session.get(key);
+  if (!callId) return;
+  await chrome.storage.session.remove(key);
+  if ((await S.get('calls', callId))?.tabId === tabId) await end(callId); // it may go on in another tab
+ });
  chrome.notifications?.onClicked.addListener(id => {
   if (!id.startsWith('call:')) return;
   chrome.tabs.create({ url: chrome.runtime.getURL('calls.html#' + id.slice(5)) });
   chrome.notifications.clear(id);
  });
- chrome.runtime.onStartup.addListener(() => { sweep().catch(() => {}); handOverAll().catch(() => {}); });
+ chrome.runtime.onStartup.addListener(() => { sweep(true).catch(() => {}); handOverAll().catch(() => {}); });
  chrome.runtime.onInstalled?.addListener(async () => {
   sweep().catch(() => {}); // a transcript cut short by an update goes on
   for (const call of await S.listCalls()) await dropLiveAudio(call.id).catch(() => {}); // calls from before 3.57.0
   handOverAll().catch(() => {});
+  if (await A.on()) A.helper({ action: 'calls-setup', readme: A.readme() }); // the instructions of this version
  });
  // The switch turned on: today's calls go to the inbox at once.
  chrome.storage.onChanged?.addListener((changes, area) => { if (area === 'local' && changes.meetAgents?.newValue === true) handOverAll().catch(() => {}); });
