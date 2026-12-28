@@ -206,9 +206,32 @@
   return (call.turns || []).filter(turn => turn.speaker === call.you || (self && nameOf(call, turn.speaker) === self)).reduce((n, turn) => n + (String(turn.text).match(/\?/g) || []).length, 0);
  }
 
+ // When the others talked and nothing of it reached the recording (meet-recorder.js notices during the call): [from, to] in
+ // the call. "from 00:45 to 12:30 and from 20:00 to 21:10", or "for the whole call".
+ const missingOf = call => (call.missing || []).map(([from, to]) => [from, to ?? Math.max(from, (call.endedAt || Date.now()) - call.startedAt)]).filter(([from, to]) => to - from >= 1000);
+ function missingText(call) {
+  const gaps = missingOf(call), length = (call.endedAt || Date.now()) - call.startedAt;
+  if (!gaps.length) return '';
+  if (gaps.reduce((sum, [from, to]) => sum + to - from, 0) > length * 0.9) return 'for the whole call';
+  const parts = gaps.map(([from, to]) => `from ${clock(from)} to ${clock(to)}`);
+  return parts.length > 4 ? parts.slice(0, 3).join(', ') + ` and ${parts.length - 3} more times` : parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0];
+ }
+ // The call report: how the recording went, for whoever has to find out why something is missing. It leaves out the title,
+ // the names and every word of the call, so it can be sent to anyone.
+ function report(call) {
+  const zoom = /^\d+$/.test(String(call.code || '')), voices = new Set((call.turns || []).map(t => t.speaker)).size;
+  const others = Object.entries(call.speech || {}).filter(([name]) => name !== call.selfName && !ICON_NAME.test(name) && !NOT_A_NAME.test(name)).reduce((all, [, secs]) => { for (const s of secs) all.add(s); return all; }, new Set()).size;
+  return ['SuperChrome call report', '(how the call was recorded; no names, nothing that was said)', '',
+   `${zoom ? 'Zoom' : 'Google Meet'} call, ${localTime(call.startedAt).replace('T', ' ')}` + (call.endedAt ? `, ${clock(call.endedAt - call.startedAt)} long` : ', still going on'),
+   `Status: ${call.status}${call.error ? ' (' + call.error + ')' : ''}. Voices in the transcript: ${voices}. Joined again: ${call.resumes || 0} times.`,
+   `Not recorded: ${missingText(call) ? 'the others, ' + missingText(call) : 'nothing noticed'}.`,
+   `Seconds with sound: you ${new Set(call.micSeconds || []).size}, the others ${others} by what the call showed.`, '',
+   ...(call.log || []).map(([t, text]) => `${clock(t)} ${text}`)].join('\n') + '\n';
+ }
+
  function toText(call) {
   const turns = call.turns || [];
-  const head = [titleOf(call), withWhom(call) && 'With ' + withWhom(call), new Date(call.startedAt).toLocaleString(), call.endedAt ? 'Length: ' + clock(call.endedAt - call.startedAt) : ''].filter(Boolean).join('\n');
+  const head = [titleOf(call), withWhom(call) && 'With ' + withWhom(call), new Date(call.startedAt).toLocaleString(), call.endedAt ? 'Length: ' + clock(call.endedAt - call.startedAt) : '', missingText(call) && `Not recorded: what the others said, ${missingText(call)}`].filter(Boolean).join('\n');
   const body = turns.map((t, i) => {
    const gap = i ? gapBefore(turns, i) : 0;
    return (gap ? `(${gapLabel(gap)})\n\n` : '') + `[${clock(t.t)}] ${nameOf(call, t.speaker)}: ${t.text}`;
@@ -228,9 +251,9 @@
   const self = selfOf(call), code = String(call.code || ''), zoom = /^\d+$/.test(code);
   const head = ['---', 'title: ' + titleOf(call), 'start: ' + localTime(call.startedAt), call.endedAt ? 'end: ' + localTime(call.endedAt) : '',
    code ? 'meeting: ' + (zoom ? 'Zoom ' + code : 'https://meet.google.com/' + code) : '',
-   'user: ' + (self || 'You'), 'people: ' + (peopleOf(call).join(', ') || 'unknown'), 'prepared: ' + (call.coach?.prep ? 'yes' : 'no'), 'call: ' + call.id, '---'].filter(Boolean);
+   'user: ' + (self || 'You'), 'people: ' + (peopleOf(call).join(', ') || 'unknown'), 'prepared: ' + (call.coach?.prep ? 'yes' : 'no'), missingText(call) && 'missing: what the others said, ' + missingText(call), 'call: ' + call.id, '---'].filter(Boolean);
   return head.join('\n') + '\n\n' + toText(call);
  }
 
- globalThis.SuperChromeCallText = { yours, handName, toFile, localTime, talk, questions, linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
+ globalThis.SuperChromeCallText = { missingOf, missingText, report, yours, handName, toFile, localTime, talk, questions, linesFrom, dropLoops, merge, findYou, selfOf, peopleOf, peopleText, titleOf, withWhom, nameSpeakers, toText, coachText, answerOf, clock, gapBefore, gapLabel, nameOf };
 })();

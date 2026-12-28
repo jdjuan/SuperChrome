@@ -2,13 +2,19 @@
  if (window.__superChromeMeetAudioTap) return;
  window.__superChromeMeetAudioTap = true;
  // Runs inside the Meet page before Meet starts, so meet-recorder.js (which cannot reach the page's own
- // objects) can record what the other people in the call say. Two sources, each kept on a hidden, muted
+ // objects) can record what the other people in the call say. Two kinds of source, each kept on a hidden, muted
  // <audio> element that meet-recorder.js picks up:
- //  - "output": everything Meet plays to your speakers through Web Audio, which is exactly what you hear;
- //  - "track": every audio track that arrives over the call connection, the fallback when there is no output.
+ //  - "output": everything Meet plays to your speakers through Web Audio;
+ //  - "track": every audio track that arrives over the call connection.
+ // The voices are in one or the other, and which one depends on the computer: Meet decodes them itself and plays them
+ // through Web Audio (Chrome 146 or newer, where Google turned it on), and then the tracks are silent; or it leaves that
+ // to the browser and plays the tracks with <audio> elements, and then Web Audio only carries its own sounds. It can also
+ // change during a call. So both are always handed over, and meet-recorder.js goes by what each one sounds like.
  // Nothing is played twice: the elements are muted, and Meet keeps playing the call as usual.
- let holder = null, tracks = 0, outputs = 0;
- const note = () => { document.documentElement.dataset.superchromeMeetAudio = `tracks:${tracks} outputs:${outputs}`; };
+ let holder = null, tracks = 0, outputs = 0, changes = 0;
+ // meet-recorder.js watches this, so a new source is in the recording at once. The last number makes every change a new text.
+ const note = () => { document.documentElement.dataset.superchromeMeetAudio = `tracks:${tracks} outputs:${outputs} change:${++changes}`; };
+ try { note(); } catch { /* no page yet: noted with the first source */ }
  function show(stream, kind) {
   const element = document.createElement('audio');
   element.muted = true;
@@ -31,14 +37,19 @@
  const Node = window.AudioNode, Speakers = window.AudioDestinationNode, Context = window.AudioContext;
  if (Node && Speakers && Context) {
   const taps = new WeakMap(), connect = Node.prototype.connect, disconnect = Node.prototype.disconnect;
+  // Not an output: offline rendering, and the engines Meet runs with no sound output at all (to measure your microphone,
+  // and to keep time while its tab is in the background).
+  const heard = context => context instanceof Context && context.sinkId?.type !== 'none';
   const tapOf = context => {
-   if (!(context instanceof Context)) return null; // offline rendering never reaches the speakers
+   if (!heard(context)) return null;
    let tap = taps.get(context);
    if (!tap) {
     tap = context.createMediaStreamDestination();
     taps.set(context, tap);
     outputs++;
-    show(tap.stream, 'output');
+    const element = show(tap.stream, 'output');
+    // Meet closes one and opens another when you change speakers.
+    context.addEventListener?.('statechange', () => { if (context.state === 'closed' && element.isConnected) { element.srcObject = null; element.remove(); outputs--; note(); } });
    }
    return tap;
   };

@@ -11,7 +11,10 @@
  // Live parts are 30 seconds, so the transcript is never far behind. Asking about the call sends the part so far at
  // once (FLUSH_MIN_MS keeps tiny parts away): the answer then covers what was said seconds ago.
  const FLUSH_MIN_MS = 3000;
- const SLICE_MS = 30 * 1000, PART_MS = 30 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012, OTHERS_MS = 45 * 1000;
+ const SLICE_MS = 30 * 1000, PART_MS = 30 * 1000, TICK_MS = 2000, VOICE_LEVEL = 0.012;
+ // Hearing the others (hear, below). A source without voices is exactly silent, so anything above SOUND is a real sound.
+ // Lost: Meet shows them talking and nothing arrives. Fixed by itself first, then said.
+ const SOUND = 0.001, LOST_FIX_MS = 3000, LOST_SAY_MS = 8000, FIX_AGAIN_MS = 15000, QUIET_SAY_MS = 2 * 60 * 1000;
  const MIME = ['audio/webm;codecs=opus', 'audio/webm'].find(type => globalThis.MediaRecorder?.isTypeSupported?.(type)) || '';
  let enabled = false, call = null, skippedCode = '', ui = null, watchedCallId = '', barHidden = false;
 
@@ -48,8 +51,8 @@
   const shadow = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   style.textContent = `
-   :host{--track:#e4eaf4;--on:#fff;--danger:#b3261e}
-   :host([data-superchrome-theme=dark]){--track:#131c2d;--on:#33476b;--danger:#ffb3bf}
+   :host{--track:#e4eaf4;--on:#fff;--danger:#b3261e;--warn:#8a5300}
+   :host([data-superchrome-theme=dark]){--track:#131c2d;--on:#33476b;--danger:#ffb3bf;--warn:#ffd28a}
    *{box-sizing:border-box}
    .col{position:fixed;top:10px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 16px);font:600 12.5px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;color:var(--sc-text,#182238)}
    .bar,.box{border:1px solid var(--sc-border,#bdc8da);background:var(--sc-surface,#fff);box-shadow:0 6px 22px #0005}
@@ -65,6 +68,7 @@
    .bar[data-idle] .dot{background:transparent;border:2px solid var(--sc-muted,#526078)}
    @media (prefers-reduced-motion:no-preference){.bar:not([data-idle]) .dot{animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
    .time{font-variant-numeric:tabular-nums}
+   .only{color:var(--warn)}
    .sep{width:1px;height:20px;margin:0 3px;background:var(--sc-border,#bdc8da);opacity:.7}
    .seg{display:inline-flex;padding:2px;border-radius:999px;background:var(--track)}
    .col .seg button{padding:4px 11px}
@@ -99,8 +103,9 @@
   const col = el('div', 'col'), bar = el('div', 'bar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Call Coach');
 
   // The recording
-  const rec = button('', '', 'rec'), time = el('span', 'time', '0:00');
-  rec.append(el('i', 'dot'), time, draw('down')); rec.setAttribute('aria-haspopup', 'true');
+  const rec = button('', '', 'rec'), time = el('span', 'time', '0:00'), only = el('span', 'only', 'Only you');
+  only.hidden = true;
+  rec.append(el('i', 'dot'), time, only, draw('down')); rec.setAttribute('aria-haspopup', 'true');
   const menu = el('div', 'box menu'), remove = button('Stop and delete recording', '', 'danger'), record = button('Record from now'), hide = button('Hide everything', 'For example while sharing your screen. The recording continues.');
   hide.append(el('kbd', '', HIDE_KEYS)); menu.append(remove, record, hide);
   const confirm = el('div', 'box confirm'), keep = button('Keep recording'), sure = button('Delete', '', 'danger'), sureRow = el('div', 'row'); confirm.setAttribute('role', 'alertdialog'); confirm.setAttribute('aria-label', 'Delete this recording?');
@@ -158,7 +163,8 @@
    bar.hidden = !(on || idle()) || barHidden;
    bar.toggleAttribute('data-idle', !on);
    if (!on) time.textContent = 'Not recording';
-   rec.title = on ? 'Recording this call. Click for options.' : 'This call is not being recorded. Click for options.'; rec.setAttribute('aria-label', on ? 'Recording. Options' : 'Not recording. Options');
+   only.hidden = !(on && call.lost);
+   rec.title = !on ? 'This call is not being recorded. Click for options.' : call.lost ? 'Recording only you: SuperChrome can’t hear the others. Click for options.' : 'Recording this call. Click for options.'; rec.setAttribute('aria-label', !on ? 'Not recording. Options' : call.lost ? 'Recording only you. Options' : 'Recording. Options');
    remove.hidden = !on; record.hidden = on;
    ask.disabled = shoot.disabled = !on; ask.hidden = on && !coach()?.canAsk?.();
    ask.title = on ? 'Ask the AI about this call. It answers from what was said so far.' : 'Ask answers from the recording. Record from now to use it.';
@@ -191,8 +197,11 @@
   return {
    render,
    recording(resumed) { card.hidden = true; render(); if (resumed && !barHidden) say('Recording again, in the same transcript.', 6000); },
-   // Shown when nobody else's audio reaches the recording, so a one-sided transcript never comes as a surprise.
-   micOnly() { barHidden = false; render(); say(`Recording only your microphone: SuperChrome can’t hear the others. Reload the ${site.name} tab to fix it.`, 30000); }, // Call Coach stays hidden: what it shows may be private
+   // Shown when the others talk and nothing of it reaches the recording, so a one-sided transcript never comes as a
+   // surprise. "Only you" stays on the bar for as long as it is true.
+   othersLost(text) { barHidden = false; render(); say(text, 30000); }, // Call Coach stays hidden: what it shows may be private
+   othersBack() { render(); say(barHidden ? '' : 'The others are being recorded again.', 6000); },
+   tell(text, ms) { if (!barHidden) say(text, ms); },
    tick(ms) { time.textContent = clock(ms); render(); },
    shot(reply) {
     showShot(reply.ok ? 'Saved' : 'Not saved');
@@ -210,7 +219,7 @@
      cardText.textContent = p.waiting ? 'Your internet connection dropped. SuperChrome keeps trying.' : p.etaMs > 4000 ? `About ${Math.max(1, Math.round(p.etaMs / 1000 / 10) * 10)} seconds left. You can close this tab; SuperChrome keeps going.` : 'Almost done…';
      track.hidden = false; fill.style.width = (p.percent || 5) + '%'; view.hidden = true;
     } else if (p.status === 'ready') {
-     cardTitle.textContent = 'Transcript ready'; cardText.textContent = p.title || `${site.name} call`;
+     cardTitle.textContent = 'Transcript ready'; cardText.textContent = (p.title || `${site.name} call`) + (p.missing ? `. Only you were recorded ${p.missing}.` : '');
      track.hidden = true; view.hidden = false;
      // The questions you prepared, and whether your AI agents have the transcript.
      const { asked, total } = p.yours || {}, mine = !total ? '' : total === 1 ? (asked ? 'Your question was covered.' : 'Your question is still open.') : asked === total ? `All ${total} of your questions were covered.` : `${asked} of your ${total} questions were covered.`;
@@ -232,6 +241,28 @@
   event.preventDefault(); event.stopImmediatePropagation();
   setHidden(!barHidden);
  }, true);
+
+ // ---- the call report ---------------------------------------------------------------------------
+ // What the recorder saw, to find out afterwards why something was missing: the browser, the sources of sound, how loud each
+ // one got, what it repaired. Never names, nor anything that was said. It stays with the call, in this browser
+ // (calls-background.js), and you can copy it from the popup or the Calls page.
+ const jot = (text, current = call) => { current?.notes.push([Math.max(0, Date.now() - current.startedAt), text]); };
+ const report = (current, extra) => send({ type: 'meetLog', callId: current.id, lines: current.notes.splice(0), ...extra });
+ // The browser's version decides which way Meet plays the voices (meet-audio-tap.js).
+ function about() {
+  const brands = navigator.userAgentData?.brands || [], brand = brands.find(b => !/not.{0,3}a.{0,3}brand|^chromium$/i.test(b.brand)) || brands.find(b => /^chromium$/i.test(b.brand));
+  return `SuperChrome ${chrome.runtime.getManifest?.().version || '?'}, ${brand ? `${brand.brand} ${brand.version}` : 'browser not known'} on ${navigator.userAgentData?.platform || navigator.platform || '?'}, ${site.name} in ${document.documentElement.lang || '?'}`;
+ }
+ const loud = v => (v < 0.0005 ? '0' : (v * 100).toFixed(1)), seconds = ms => Math.round(ms / 1000) + ' s';
+ const newMinute = () => ({ at: Date.now(), you: 0, web: 0, tracks: 0, shown: 0, heard: 0, muted: 0, away: 0 });
+ function everyMinute(current) {
+  const m = current.minute;
+  if (Date.now() - m.at < 60000) return;
+  jot(`loudest of 100: you ${loud(m.you)}, Web Audio ${loud(m.web)}, call tracks ${loud(m.tracks)}; ${site.showsTalking ? `${site.name} showed the others talking ${seconds(m.shown)}, ` : ''}heard ${seconds(m.heard)}${m.muted ? `, you muted ${seconds(m.muted)}` : ''}${m.away ? `, tab in the background ${seconds(m.away)}` : ''}`, current);
+  current.minute = newMinute();
+ }
+ navigator.mediaDevices?.addEventListener?.('devicechange', () => jot('a microphone or speaker was connected or removed'));
+ document.addEventListener('visibilitychange', () => jot(document.hidden ? 'tab in the background' : 'tab in front again'));
 
  // ---- recording ---------------------------------------------------------------------------------
  function recorder(stream, name, onPiece) {
@@ -267,44 +298,56 @@
   const ctx = new AudioContext();
   ctx.resume().catch(() => {}); // Chrome may hold audio until the page was clicked; the watcher retries below
   const mix = ctx.createMediaStreamDestination();
-  const mixLevel = ctx.createAnalyser(), micLevel = ctx.createAnalyser(), othersLevel = ctx.createAnalyser();
-  mixLevel.fftSize = micLevel.fftSize = othersLevel.fftSize = 1024;
+  const mixLevel = ctx.createAnalyser(), micLevel = ctx.createAnalyser();
+  mixLevel.fftSize = micLevel.fftSize = 1024;
   const micGain = ctx.createGain(), others = ctx.createGain();
   micGain.gain.value = micMuted() ? 0 : 1; // muted from the first moment, not only from the next check
   micGain.connect(mix); micGain.connect(micLevel); micGain.connect(mixLevel);
-  others.connect(mix); others.connect(mixLevel); others.connect(othersLevel);
-  let mic = null;
+  others.connect(mix); others.connect(mixLevel);
+  let mic = null, noMic = '';
   try {
    // Meet already has microphone access on this page, so this asks for nothing new.
    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
    ctx.createMediaStreamSource(mic).connect(micGain);
-  } catch { /* no microphone: the others are still recorded */ }
+  } catch (error) { noMic = error?.name || 'error'; /* no microphone: the others are still recorded */ }
   ui ??= makeUI();
-  const id = reply.callId;
-  call = { id, code, ctx, mic, micGain, others, sources: new Map(), heardOthers: false, startedAt: Date.now() - offsetMs, joinedAt: Date.now(), micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false, warned: false };
+  const id = reply.callId, joinedAt = Date.now();
+  call = {
+   id, code, ctx, mic, micGain, others, sources: new Map(), startedAt: joinedAt - offsetMs, joinedAt, resumed: !!reply.resumed, micSeconds: new Set(), speech: new Map(), people: new Set(), selfName: '', sawSilent: false,
+   // hear(), below: what came out of Web Audio in the last three looks, when the others were last heard, since when they are lost
+   web: [0, 0, 0], heardAt: 0, talkedAt: 0, lost: null, lostMs: 0, lostFrom: 0, fixedAt: 0, tries: 0, back: 0, quietMs: 0, quietSaid: false, notes: [], minute: newMinute()
+  };
   watchedCallId = id;
+  jot(`${reply.resumed ? 'joined again' : 'joined'}: ${about()}`);
+  jot(`${noMic ? `no microphone (${noMic})` : 'microphone on'}, sound engine ${ctx.state} at ${ctx.sampleRate} Hz${document.documentElement.dataset.superchromeMeetAudio ? '' : ', page not tapped'}${document.hidden ? ', tab in the background' : ''}`);
+  mic?.getAudioTracks?.()[0]?.addEventListener?.('ended', () => jot('your microphone stopped'));
+  ctx.addEventListener?.('statechange', () => jot(`sound engine ${ctx.state}`));
   const onPiece = async (piece, blob) => {
    const mine = piece.track === 'part' && call?.id === id;
    const micSeconds = mine ? [...call.micSeconds] : [];
    const speech = mine ? Object.fromEntries([...call.speech].map(([name, secs]) => [name, [...secs]])) : {};
+   const log = mine ? call.notes.splice(0) : [];
    if (mine) { call.micSeconds.clear(); call.speech.clear(); }
-   return send({ type: 'meetPiece', callId: id, ...piece, micSeconds, speech, people: mine ? [...call.people] : [], selfName: mine ? call.selfName : '', mime: MIME || blob.type, data: await base64(blob) });
+   return send({ type: 'meetPiece', callId: id, ...piece, micSeconds, speech, log, people: mine ? [...call.people] : [], selfName: mine ? call.selfName : '', mime: MIME || blob.type, data: await base64(blob) });
   };
   call.part = recorder(mix.stream, 'part', onPiece);
   call.full = recorder(mix.stream, 'full', onPiece);
   // Measure speech four times a second: on the mix (to skip silent parts) and on your microphone (to find you).
-  const mixData = new Float32Array(1024), micData = new Float32Array(1024), othersData = new Float32Array(1024);
-  const rms = (analyser, data) => { analyser.getFloatTimeDomainData(data); let sum = 0; for (const v of data) sum += v * v; return Math.sqrt(sum / data.length); };
+  let looked = Date.now();
   call.meter = setInterval(() => {
    if (!call) return;
-   if (rms(mixLevel, mixData) > VOICE_LEVEL) { call.part.voicedMs += 250; call.full.voicedMs += 250; }
-   const second = Math.floor((Date.now() - call.startedAt) / 1000);
-   if (!micMuted() && rms(micLevel, micData) > VOICE_LEVEL) call.micSeconds.add(second);
-   for (const name of talking(call)) { if (!call.speech.has(name)) call.speech.set(name, new Set()); call.speech.get(name).add(second); }
-   ui.tick(Date.now() - call.startedAt);
-   if (!call.heardOthers && rms(othersLevel, othersData) > VOICE_LEVEL) call.heardOthers = true;
-   // Others are in the call but not a sound of theirs has reached the recording: say so while it can still be fixed.
-   if (!call.warned && !call.heardOthers && Date.now() - call.joinedAt > OTHERS_MS && othersPresent()) { call.warned = true; ui.micOnly(); }
+   // A tab in the background may only get to look once a second: count the time that passed, not the looks.
+   const now = Date.now(), passed = Math.min(now - looked, 2000), muted = micMuted(), you = muted ? 0 : rms(micLevel);
+   looked = now;
+   if (rms(mixLevel) > VOICE_LEVEL) { call.part.voicedMs += passed; call.full.voicedMs += passed; }
+   const second = Math.floor((now - call.startedAt) / 1000), names = talking(call);
+   if (you > VOICE_LEVEL) call.micSeconds.add(second);
+   for (const name of names) { if (!call.speech.has(name)) call.speech.set(name, new Set()); call.speech.get(name).add(second); }
+   if (ctx.state === 'suspended' && now - call.joinedAt > 6000 && !call.asked) { call.asked = true; ui.tell('Click anywhere on this page: Chrome lets SuperChrome record its sound only after a click.', 20000); }
+   call.minute.you = Math.max(call.minute.you, you); if (muted) call.minute.muted += passed; if (document.hidden) call.minute.away += passed;
+   hear(call, names, you > VOICE_LEVEL, now, passed);
+   everyMinute(call);
+   ui.tick(now - call.startedAt);
   }, 250);
   attachRemoteAudio();
   call.part.start(Number(reply.seg) || 0, offsetMs);
@@ -315,28 +358,102 @@
   globalThis.SuperChromeMeetCoach?.start({ callId: id, startedAt: call.startedAt, hidden: barHidden }); // Call Coach, under the bar
  }
 
- const othersPresent = site.othersPresent;
+ // ---- hearing the others ------------------------------------------------------------------------
+ const samples = { 1024: new Float32Array(1024), 8192: new Float32Array(8192) };
+ const rms = analyser => { const data = samples[analyser.fftSize] || samples[1024]; analyser.getFloatTimeDomainData(data); let sum = 0; for (const v of data) sum += v * v; return Math.sqrt(sum / data.length); };
+ const letGo = source => { try { source.node.disconnect(); source.gain.disconnect(); } catch { /* already gone */ } };
 
- // The other people's audio, from the hidden <audio> elements meet-audio-tap.js keeps in the page.
- // What Meet plays to your speakers ("output") is exactly what you hear, so once there is one it is the only
- // source; incoming call tracks and any <audio> element Meet itself uses are the fallback. Each track mixes in once.
+ // The other people's audio, from the hidden <audio> elements meet-audio-tap.js keeps in the page and any <audio> element
+ // of the page itself. All of it is mixed in, because which source has the voices depends on the computer and can change
+ // during the call: picking one by its kind once lost everyone's voice for the rest of the call.
  function attachRemoteAudio() {
   if (!call) return;
-  const elements = [...document.querySelectorAll('audio')];
-  const outputs = elements.filter(element => element.dataset.superchromeRemote === 'output');
-  if (outputs.length) for (const [id, source] of call.sources) if (!source.output) { try { source.node.disconnect(); } catch { /* already gone */ } call.sources.delete(id); }
-  for (const element of outputs.length ? outputs : elements) {
+  const here = new Set();
+  for (const element of document.querySelectorAll('audio')) {
    const stream = element.srcObject;
    if (!stream || typeof stream.getAudioTracks !== 'function') continue;
    for (const track of stream.getAudioTracks()) {
-    if (call.sources.has(track.id) || track.readyState !== 'live') continue;
+    if (track.readyState !== 'live') continue;
+    here.add(track.id);
+    if (call.sources.has(track.id)) continue;
     try {
-     const node = call.ctx.createMediaStreamSource(new MediaStream([track]));
-     node.connect(call.others);
-     call.sources.set(track.id, { node, output: element.dataset.superchromeRemote === 'output' });
+     const node = call.ctx.createMediaStreamSource(new MediaStream([track])), level = call.ctx.createAnalyser(), gain = call.ctx.createGain();
+     level.fftSize = 8192; // everything since the last look, not a moment of it
+     node.connect(level); node.connect(gain); gain.connect(call.others);
+     call.sources.set(track.id, { node, level, gain, web: element.dataset.superchromeRemote === 'output', now: 0, was: 0, twice: 0, alone: 0, left: false });
     } catch { /* skip that track */ }
    }
   }
+  for (const [id, source] of call.sources) if (!here.has(id)) { letGo(source); call.sources.delete(id); }
+  const web = [...call.sources.values()].filter(source => source.web).length, count = `sources: ${call.sources.size - web} call tracks, ${web} Web Audio`;
+  if (count !== call.count) { call.count = count; jot(count); }
+ }
+ new MutationObserver(attachRemoteAudio).observe(document.documentElement, { attributes: true, attributeFilter: ['data-superchrome-meet-audio'] });
+
+ // Four times a second: how loud each source is, whether a voice comes in twice, and whether the others are heard at all.
+ function hear(current, names, youTalk, now, passed) {
+  let web = 0, tracks = 0;
+  for (const source of current.sources.values()) { source.was = source.now; source.now = rms(source.level); if (source.web) web = Math.max(web, source.now); else tracks = Math.max(tracks, source.now); }
+  // On some computers Meet plays the call tracks through Web Audio, and then the same voice is in both. It comes out of
+  // Web Audio a little later, so each track is compared with the looks around it. What a track had in common lately
+  // counts, not one moment: a sound of Meet itself during someone's words does not take them away.
+  current.web = [...current.web.slice(-2), web];
+  for (const source of current.sources.values()) {
+   if (source.web || source.was < VOICE_LEVEL) continue;
+   const both = Math.max(...current.web) >= source.was / 4;
+   source.twice = source.twice * 0.9 + (both ? 1 : 0); source.alone = source.alone * 0.9 + (both ? 0 : 1);
+   const left = source.twice > 3 && source.twice > 4 * source.alone;
+   if (left !== source.left) { source.left = left; source.gain.gain.value = left ? 0 : 1; jot(left ? 'a call track left out: its voice also comes through Web Audio' : 'that call track is back in: its voice stopped coming through Web Audio', current); }
+  }
+  const minute = current.minute, heard = Math.max(web, tracks) > SOUND, theirs = !!site.showsTalking && [...names].some(name => name !== current.selfName);
+  minute.web = Math.max(minute.web, web); minute.tracks = Math.max(minute.tracks, tracks); if (theirs) minute.shown += passed; if (heard) minute.heard += passed;
+  if (youTalk) current.talkedAt = now;
+  if (heard) {
+   if (!current.heardAt) jot(`first sound of the others, from ${web >= tracks ? 'Web Audio' : 'the call tracks'}`, current);
+   current.heardAt = now; current.lostMs = current.quietMs = current.tries = 0;
+   if (current.lost) { current.back += passed; if (current.back >= 500) found(current); }
+   return;
+  }
+  current.back = 0;
+  if (current.ctx.state !== 'running') return; // nothing is recorded yet, not only them: Chrome waits for a click
+  // Meet shows somebody else talking and there is not a sound. Your own voice does not count, in case your tile is not known.
+  if (theirs && now - current.talkedAt > 1500) {
+   if (!current.lostMs) current.lostFrom = now;
+   current.lostMs += passed;
+   if (current.lostMs >= LOST_FIX_MS && now - current.fixedAt > FIX_AGAIN_MS) { current.fixedAt = now; reconnect(current); }
+   if (current.lostMs >= LOST_SAY_MS && !current.lost) lose(current);
+  }
+  // Without that sign (Zoom, or a new design of Meet), all there is to say is that nobody else was heard so far.
+  if (!current.heardAt && !current.quietSaid && !(site.showsTalking && current.sawSilent) && site.othersPresent(current)) {
+   current.quietMs += passed;
+   if (current.quietMs >= QUIET_SAY_MS) { current.quietSaid = true; jot('nobody else heard in two minutes', current); ui.tell(`SuperChrome has not heard anyone else yet. If they have been talking, reload the ${site.name} tab.`, 20000); }
+  }
+ }
+ // Starts over with every source, which is what reloading the page would do for them.
+ function reconnect(current) {
+  if (++current.tries <= 2) jot('no sound while the others talk: connecting to every source again', current); // it goes on trying
+  for (const source of current.sources.values()) letGo(source);
+  current.sources.clear();
+  for (const element of document.querySelectorAll('audio[data-superchrome-remote]')) element.play?.()?.catch?.(() => {});
+  attachRemoteAudio();
+ }
+ function lose(current) {
+  current.lost = { from: current.lostFrom - current.startedAt };
+  const tracks = [...current.sources.values()].some(source => !source.web), tapped = !!document.documentElement.dataset.superchromeMeetAudio;
+  const why = !tapped ? `SuperChrome was installed or updated after this page opened. Reload the ${site.name} tab to fix it.`
+   : !tracks ? 'this tab plays no sound from the others. Companion mode works that way.'
+   : current.resumed ? 'SuperChrome still can’t hear the others. Its popup has a call report that says why.'
+   : `SuperChrome can’t hear the others. Reload the ${site.name} tab to fix it.`;
+  jot(`the others are not being recorded (${!tapped ? 'page not tapped' : !tracks ? 'no call tracks' : 'every source silent'})`, current);
+  ui.othersLost('Only you are being recorded: ' + why);
+  report(current, { missing: [current.lost.from, null] });
+ }
+ function found(current) {
+  const { from } = current.lost;
+  current.lost = null; current.back = 0;
+  jot('the others are being recorded again', current);
+  ui.othersBack();
+  report(current, { missing: [from, Date.now() - current.startedAt] });
  }
 
  // The camera button: a picture of everything in the call tab as you see it (the people, names, the shared screen, the
@@ -404,7 +521,7 @@
   current.mic?.getTracks().forEach(track => track.stop());
   current.ctx.close().catch(() => {});
   if (discard) { watchedCallId = ''; await send({ type: 'meetDiscard', callId: current.id }); }
-  else await send({ type: 'meetEnd', callId: current.id });
+  else await send({ type: 'meetEnd', callId: current.id, log: current.notes.splice(0) });
  }
 
  // ---- background messages: progress after the call, and "show the bar" from the popup --------------
@@ -441,5 +558,9 @@
  });
  setInterval(tick, TICK_MS);
  // Closing the tab: send what is already recorded. The background finishes the call when the tab is gone.
- addEventListener('pagehide', () => { if (call) for (const r of [call.part, call.full]) try { r.recorder?.requestData(); } catch { /* closing */ } });
+ addEventListener('pagehide', () => {
+  if (!call) return;
+  jot('the page was closed or reloaded'); report(call);
+  for (const r of [call.part, call.full]) try { r.recorder?.requestData(); } catch { /* closing */ }
+ });
 })();

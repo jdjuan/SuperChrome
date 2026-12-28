@@ -147,6 +147,8 @@ Remember: <one thing, under 20 words>
 The transcript of each recorded call, a few minutes after it ends, with who was in it, the goal, which questions were asked
 and what everyone promised. File it where it belongs, then delete it from here: what is in this folder is what is still to
 file. The recording and the transcript stay in SuperChrome (Calls) until the user deletes them there.
+If it has a line \`missing:\` at the top, part of what the others said was never recorded. Tell the user, and do not take the
+transcript for the whole conversation.
 
 ## Right when a call is ready: webhook.txt
 

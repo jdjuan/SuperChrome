@@ -751,7 +751,7 @@ assert.deepEqual(plain(T.nameSpeakers([{ speaker: 's0:a', t: 0, end: 9000 }, { s
   const recorder = read('meet-recorder.js');
   assert.doesNotMatch(recorder, /'Stop'/);
   assert.match(recorder, /SuperChromeMeetCoach\?\.start\(\{ callId: id, startedAt: call\.startedAt, hidden: barHidden \}\)/);
-  assert.doesNotMatch(recorder.match(/micOnly\(\) \{[^\n]*/)[0], /setHidden/, 'the microphone warning brings back the bar, never what Call Coach shows');
+  assert.doesNotMatch(recorder.match(/othersLost\(text\) \{[^\n]*/)[0], /setHidden/, 'the warning that only you are recorded brings back the bar, never what Call Coach shows');
   assert.doesNotMatch(recorder, /SHOT_EVERY_MS|meetShots|toBlob/, 'no automatic screenshots'); assert.ok(manifest.host_permissions.includes('<all_urls>'), 'needed to capture the tab from the bar');
   assert.match(recorder, /PART_MS = 30 \* 1000/, 'live parts of 30 seconds'); assert.match(recorder, /globalThis.SuperChromeMeetRecorder = \{ flush, bar: /); assert.match(recorder, /current.flushing \?\?= /, 'questions asked together share one flush'); assert.match(recorder, /await current.rotating\?.catch/, 'a part ending at the end of the call is sent before the end');
   // The panel owns its colors on both themes: every text pair reads at 4.5:1 or better.

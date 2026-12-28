@@ -110,6 +110,16 @@
  });
  paintAgents().catch(() => {});
 
+ // The technical report of the last call (calls-transcribe.js), for when somebody asks why something is missing in it.
+ const reportButton = $('meet-report'), reportText = $('meet-report-text'), REPORT = reportButton.textContent, REPORT_SAY = reportText.textContent;
+ reportButton.addEventListener('click', async () => {
+  let reply = null;
+  try { reply = await chrome.runtime.sendMessage({ type: 'callReport' }); if (reply?.ok) await navigator.clipboard.writeText(reply.text); } catch { reply = null; }
+  reportButton.textContent = reply?.ok ? 'Copied' : REPORT;
+  reportText.textContent = reply?.ok ? `The report of “${reply.title}” is ready to paste.` : reply ? 'There is no report yet: they start with the next call you record.' : 'Could not copy it. Try again.';
+  setTimeout(() => { reportButton.textContent = REPORT; reportText.textContent = REPORT_SAY; }, 4000);
+ });
+
  const PILL = { recording: ['Recording', 'rec'], transcribing: ['Transcribing', ''], error: ['Needs attention', 'error'] };
  function showCalls(calls) {
   list.textContent = '';

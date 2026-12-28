@@ -137,6 +137,7 @@
    if (call.status === 'error') state.append(el('strong', { textContent: 'Needs attention' }), el('p', { textContent: (call.error || 'Part of the call could not be transcribed.') + (turns.length ? ' Below is what was transcribed during the call.' : '') }));
    detail.append(state);
   }
+  if (T.missingText(call)) detail.append(el('div', { className: 'state error' }, el('strong', { textContent: 'The others are missing from part of this call' }), el('p', { textContent: `Only you were recorded ${T.missingText(call)}. The call report at the end says what happened.` })));
   detail.append(...[el('div', { className: 'actions' }, download, copy, retry, remove), coachSummary(call), speakerChips(call)].filter(Boolean));
 
   // Screenshots and suggestions sit in the transcript at the moment they came.
@@ -189,7 +190,17 @@
 
   // Audio is kept: one recording per session of the call, to listen back or download.
   const sessions = (await S.parts(call.id)).filter(p => p.track === 'full');
-  if (!sessions.length || call.status === 'recording') return;
+  if (sessions.length && call.status !== 'recording') detail.append(audioOf(call, sessions));
+  if (call.log?.length) detail.append(reportOf(call));
+ }
+
+ // How the recording went, to copy and send to whoever has to find out why something is missing.
+ function reportOf(call) {
+  const copy = el('button', { className: 'action', type: 'button', textContent: 'Copy report' });
+  copy.addEventListener('click', async () => { await navigator.clipboard.writeText(T.report(call)); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy report'; }, 1500); });
+  return el('details', { className: 'report' }, el('summary', { textContent: 'Call report' }), el('p', { className: 'small', textContent: 'How SuperChrome recorded this call, to find out why something is missing. It has no names and nothing that was said, so you can send it to whoever helps you.' }), copy, el('pre', { textContent: T.report(call) }));
+ }
+ function audioOf(call, sessions) {
   const audio = el('details', {}, el('summary', { textContent: 'Audio' }));
   for (const session of sessions) {
    const play = el('button', { className: 'action', type: 'button', textContent: sessions.length > 1 ? `Load audio from ${T.clock(session.startMs)}` : 'Load audio' });
@@ -202,13 +213,13 @@
    });
    audio.append(el('div', { className: 'part' }, play));
   }
-  detail.append(audio);
+  return audio;
  }
 
  let painted = '';
  async function paint(force) {
   const call = calls.find(c => c.id === selected);
-  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people, c.suggestions?.length, c.coach])) + selected + editing;
+  const signature = JSON.stringify(calls.map(c => [c.id, c.status, c.seen, c.live?.percent, c.turns?.length, c.turns?.at(-1)?.text?.length, c.names, c.final, c.shotCount, c.people, c.suggestions?.length, c.coach, c.missing])) + selected + editing;
   if (!force && signature === painted) return;
   painted = signature;
   renderList(); await renderDetail();

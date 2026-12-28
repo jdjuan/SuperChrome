@@ -21,6 +21,8 @@
   }
   return '';
  }
+ // Only your own tile has "Backgrounds and effects" and "Reframe"; their icon names are the same in every language.
+ const meetMine = tile => [...tile.querySelectorAll('i')].some(i => /^(visual_effects|frame_person)$/.test(i.textContent.trim()));
  const meet = {
   id: 'meet',
   name: 'Google Meet',
@@ -34,15 +36,26 @@
     // "Ana Pérez (Presentation)" is Ana's shared screen.
     const wave = tile.querySelector('[jsname="QgSmzd"]'), name = meetTileName(tile);
     if (name) state.people.add(name);
-    // Only your own tile has "Backgrounds and effects" and "Reframe"; their icon names are the same in every language.
-    if (name && [...tile.querySelectorAll('i')].some(i => /^(visual_effects|frame_person)$/.test(i.textContent.trim()))) state.selfName = name;
+    if (name && meetMine(tile)) state.selfName = name;
     if (!wave || !name) continue;
     if (wave.classList.contains(SILENT)) state.sawSilent = true;
     else names.add(name);
    }
    return state.sawSilent ? names : new Set();
   },
-  othersPresent: () => document.querySelectorAll('[data-participant-id]').length > 1,
+  // Somebody else is in the call. With the people panel open everyone is on the page twice, you too, with the same id;
+  // your own shared screen is one more tile with your name.
+  othersPresent(state) {
+   const you = new Set(), all = new Set();
+   for (const tile of document.querySelectorAll('[data-participant-id]')) {
+    const id = tile.getAttribute('data-participant-id');
+    all.add(id);
+    if (meetMine(tile) || (state?.selfName && meetTileName(tile) === state.selfName)) you.add(id);
+   }
+   return you.size ? all.size > you.size : all.size > 1; // your tile not recognized: one of them is you
+  },
+  // The wave on a tile moves only while that person talks, so it is known when there is something to hear.
+  showsTalking: true,
   title: () => document.title.replace(/^\s*(google\s+)?meet\s*[-–—:]\s*/i, '').trim() || meetCode()
  };
 
@@ -76,7 +89,9 @@
    if (!label || /unmute|join audio|unirse al audio|reactivar|^activar/.test(label)) return true;
    return !/^(mute|silenciar|desactivar)\b/.test(label);
   },
-  // Zoom marks the active speaker's tile; without that mark, speakers are named "Speaker 1", "Speaker 2"…
+  // Zoom marks the active speaker's tile; without that mark, speakers are named "Speaker 1", "Speaker 2"… The mark stays
+  // on the last one who talked, also in silence.
+  showsTalking: false,
   talking(state) {
    for (const name of zoomNames()) state.people.add(name);
    const names = new Set();

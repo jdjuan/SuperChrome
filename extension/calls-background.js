@@ -11,6 +11,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  const MIN_VOICE_MS = 1500; // a part with less speech than this is silence and is never sent
  const STALE_MS = 3 * 60 * 1000; // no audio for this long while "recording" means the tab went away
  const TAB = 'callTab:'; // in session storage: the call being recorded in that tab
+ const LOG_MAX = 600;
  const RESUME_MS = 30 * 60 * 1000; // rejoining the same meeting within this time continues the same call
  const SKIP_MS = 12 * 60 * 60 * 1000; // a meeting you chose not to record stays skipped this long
 
@@ -30,6 +31,22 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   announce(updated);
   return updated;
  });
+
+ // The call report: short technical notes with their moment in the call, from the page that records it (meet-recorder.js) and
+ // from here. Never names, nor anything that was said. T.report turns them into text.
+ const noted = (call, lines) => {
+  const good = (Array.isArray(lines) ? lines : []).filter(line => Array.isArray(line) && Number.isFinite(line[0])).map(([t, text]) => [Math.max(0, Math.round(t)), String(text).slice(0, 300)]);
+  return good.length ? { log: [...(call.log || []), ...good].slice(-LOG_MAX) } : {};
+ };
+ const nowIn = call => Date.now() - call.startedAt;
+ // The stretches where the others talked and nothing reached the recording: [from, to] in the call, to null while it lasts.
+ const missed = (call, gap) => {
+  if (!Array.isArray(gap) || !Number.isFinite(gap[0])) return {};
+  const [from, to] = [Math.round(gap[0]), Number.isFinite(gap[1]) ? Math.round(gap[1]) : null];
+  return { missing: [...(call.missing || []).filter(([start]) => start !== from), [from, to]].slice(-50) };
+ };
+ // The recording stopped with such a stretch still open: it ends there.
+ const closeMissed = (call, at) => (call.missing?.some(([, to]) => to == null) ? { missing: call.missing.map(([from, to]) => [from, to ?? Math.max(from, at)]) } : {});
 
  function bytes(base64) {
   const raw = atob(base64), out = new Uint8Array(raw.length);
@@ -106,7 +123,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  }
  function announce(call) {
   badge();
-  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: T.titleOf(call), error: call.error || '', yours: T.yours(call), handed: !!call.handed, ...progressOf(call) };
+  const message = { type: 'meetProgress', callId: call.id, status: call.status, title: T.titleOf(call), error: call.error || '', yours: T.yours(call), missing: T.missingText(call), handed: !!call.handed, ...progressOf(call) };
   if (call.tabId != null) chrome.tabs.sendMessage(call.tabId, message)?.catch?.(() => {}); // the Meet tab may be gone
   chrome.runtime.sendMessage(message)?.catch?.(() => {}); // an open popup or Calls page
  }
@@ -119,7 +136,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    await chrome.notifications.create('call:' + call.id, {
     type: 'basic', iconUrl: 'icons/128.png', requireInteraction: true,
     title: call.status === 'ready' ? 'Transcript ready' : 'Transcript needs attention',
-    message: T.titleOf(call) + (call.status === 'ready' ? '\nClick to read it.' : '\n' + (call.error || 'Part of the call could not be transcribed.'))
+    message: T.titleOf(call) + (call.status !== 'ready' ? '\n' + (call.error || 'Part of the call could not be transcribed.') : T.missingText(call) ? `\nOnly you were recorded ${T.missingText(call)}.` : '\nClick to read it.')
    });
   } catch { /* macOS may block Chrome notifications; the badge, popup and Meet tab still show it */ }
  }
@@ -193,7 +210,8 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const lines = final ? finalLines : partLines;
    const failedParts = parts.filter(p => p.status === 'error').length;
    const status = final || (!finalError && !failedParts) ? 'ready' : 'error';
-   const updated = await updateCall(callId, () => ({
+   const updated = await updateCall(callId, c => ({
+    ...noted(c, [[(c.endedAt || Date.now()) - c.startedAt, status === 'error' ? 'transcript not finished: ' + (finalError || `${failedParts} parts failed`) : final ? `transcript made: ${new Set(finalLines.map(l => l.speaker)).size} voices` : 'no transcript: hardly any sound was recorded']]),
     status, final, turns: T.merge(lines), defaultNames: final ? T.nameSpeakers(finalLines, call.micSeconds, call.speech) : partNames(), you: T.findYou(lines, call.micSeconds),
     error: status === 'error' ? (finalError || 'Part of the call could not be transcribed.') : '', failedParts: final ? 0 : failedParts, seen: false, progress: null
    }));
@@ -500,12 +518,13 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   return { ok: !!updated, state: updated ? await coachState(updated, await playbooks()) : null };
  }
 
- async function end(callId) {
+ async function end(callId, why, log) {
   const ended = await serial('data', callId, async () => {
    const call = await S.get('calls', callId);
    if (!call || call.status !== 'recording') return false;
    for (const part of await S.parts(callId)) if (!part.done) await S.put('parts', { ...part, done: true });
-   const updated = { ...call, status: 'transcribing', endedAt: call.lastAudioAt || Date.now(), progress: { partsDone: 0, partsTotal: 0 } };
+   const endedAt = call.lastAudioAt || Date.now();
+   const updated = { ...call, ...closeMissed(call, endedAt - call.startedAt), ...noted(call, [...(log || []), [nowIn(call), 'recording over: ' + why]]), status: 'transcribing', endedAt, progress: { partsDone: 0, partsTotal: 0 } };
    await S.put('calls', updated);
    announce(updated);
    return true;
@@ -517,13 +536,13 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
  // browser has just started nothing can be recording, however recent the audio is.
  async function sweep(started = false) {
   for (const call of await S.listCalls()) {
-   if (call.status === 'recording' && (started || Date.now() - (call.lastAudioAt || call.startedAt) > STALE_MS)) await end(call.id);
+   if (call.status === 'recording' && (started || Date.now() - (call.lastAudioAt || call.startedAt) > STALE_MS)) await end(call.id, started ? 'the browser was closed' : 'no sound arrived for a while');
    else if (call.status === 'transcribing') process(call.id);
   }
  }
 
  async function piece(message) {
-  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech, people, selfName } = message;
+  const { callId, track, seg, n, startMs, voicedMs, final, mime, data, micSeconds, speech, people, selfName, log } = message;
   if (!['part', 'full'].includes(track) || !Number.isInteger(seg) || !Number.isInteger(n)) return;
   const stored = await serial('data', callId, async () => {
    const call = await S.get('calls', callId);
@@ -542,7 +561,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
    const joined = [...new Set([...(call.people || []), ...(Array.isArray(people) ? people.map(p => String(p).trim().slice(0, 60)).filter(Boolean) : [])])].slice(0, 50);
    const self = String(selfName || '').trim().slice(0, 60);
    if (self && self !== call.selfName) chrome.storage.local.set({ meetSelfName: self }).catch?.(() => {});
-   await S.put('calls', { ...call, people: joined, ...(self && { selfName: self }), lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
+   await S.put('calls', { ...call, ...noted(call, log), people: joined, ...(self && { selfName: self }), lastAudioAt: call.status === 'recording' ? Date.now() : call.lastAudioAt, micSeconds: mic.length ? [...new Set([...(call.micSeconds || []), ...mic])] : call.micSeconds, speech: talked });
    return true;
   });
   if (stored && final && track === 'part') process(callId);
@@ -564,8 +583,8 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
     const all = await S.parts(previous.id);
     const seg = Math.max(-1, ...all.filter(p => p.track === 'part').map(p => p.seg)) + 1;
     const session = Math.max(-1, ...all.filter(p => p.track === 'full').map(p => p.seg)) + 1;
-    end(previous.id).catch(() => {}); // closes off parts that never got their last piece; queued before the update below
-    const resumed = await updateCall(previous.id, () => ({ status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1, coachHidden: false, handed: '' }));
+    end(previous.id, 'joined again').catch(() => {}); // closes off parts that never got their last piece; queued before the update below
+    const resumed = await updateCall(previous.id, c => ({ ...closeMissed(c, (c.lastAudioAt || Date.now()) - c.startedAt), status: 'recording', tabId: sender.tab?.id, endedAt: null, progress: null, resumes: (previous.resumes || 0) + 1, coachHidden: false, handed: '' }));
     if (resumed) { await inTab(previous.id); return { ok: true, callId: previous.id, seg, session, offsetMs: Date.now() - previous.startedAt, resumed: true }; }
    }
    sweep().catch(() => {});
@@ -591,7 +610,14 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   },
   async meetPiece(message) { await piece(message); return { ok: true }; },
   async meetShot(message, sender) { return shot(message, sender); },
-  async meetEnd(message) { end(message.callId).catch(() => {}); return { ok: true }; },
+  async meetEnd(message) { end(message.callId, 'you left the call', message.log).catch(() => {}); return { ok: true }; },
+  // Something for the call report that should not wait for the next piece of sound.
+  async meetLog(message) { return { ok: !!(await updateCall(message.callId, c => ({ ...noted(c, message.lines), ...missed(c, message.missing) }))) }; },
+  // The report of a call, or of the last one that has any, as text to copy.
+  async callReport(message) {
+   const call = (await S.listCalls()).find(c => (message.callId ? c.id === message.callId : c.log?.length));
+   return call ? { ok: true, text: T.report(call), title: T.titleOf(call) } : { ok: false };
+  },
   // The page where you join a call asks what is prepared for it.
   async meetPrep(message) {
    const prep = await A.prepFor(String(message.code || ''));
@@ -650,7 +676,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   return true;
  });
  chrome.tabs.onRemoved.addListener(async tabId => {
-  for (const call of await S.listCalls()) if (call.status === 'recording' && call.tabId === tabId) await end(call.id);
+  for (const call of await S.listCalls()) if (call.status === 'recording' && call.tabId === tabId) await end(call.id, 'its tab was closed');
  });
  // The call's tab went to another page or was reloaded: what recorded it is gone, so the call is over (joining the same
  // meeting again soon goes on with it). This runs for every page you open, and the calls are heavy to read, so which tab
@@ -660,7 +686,7 @@ importScripts('calls-store.js', 'calls-transcribe.js', 'calls-playbooks.js', 'ca
   const key = TAB + tabId, { [key]: callId } = await chrome.storage.session.get(key);
   if (!callId) return;
   await chrome.storage.session.remove(key);
-  if ((await S.get('calls', callId))?.tabId === tabId) await end(callId); // it may go on in another tab
+  if ((await S.get('calls', callId))?.tabId === tabId) await end(callId, 'its tab was reloaded or went to another page'); // it may go on in another tab
  });
  chrome.notifications?.onClicked.addListener(id => {
   if (!id.startsWith('call:')) return;
